@@ -1,0 +1,1 @@
+Reject ``backend-path`` entries that resolve through symlinks to a directory outside the source tree (:issue:`1267`)
