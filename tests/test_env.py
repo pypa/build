@@ -729,7 +729,8 @@ def test_pip_path_extracted_from_dist_record_with_outer_pip(
     with build.env.DefaultIsolatedEnv() as env:
         env.install({'flit_core'})
 
-    script_path = str(has_dependency.spy_return.locate_file('pip/__main__.py'))
+    distribution: importlib.metadata.Distribution = has_dependency.spy_return
+    script_path = str(distribution.locate_file('pip/__main__.py'))
     (install_call,) = run_subprocess.call_args_list
     assert install_call.args[0][2] == script_path
 
@@ -746,7 +747,7 @@ def test_pip_path_extracted_from_module_spec_with_outer_pip(
         env.install({'flit_core'})
 
         find_spec.assert_called_with('pip.__main__')
-        script_path = find_spec.spy_return.origin
+        script_path: str | None = find_spec.spy_return.origin
         (install_call,) = run_subprocess.call_args_list
         assert install_call.args[0][2] == script_path
 

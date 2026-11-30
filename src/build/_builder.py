@@ -9,9 +9,9 @@ __lazy_modules__ = {
     'tomllib',
     'warnings',
     'zipfile',
-    f'{__spec__.parent}',
-    f'{__spec__.parent}._exceptions',
-    f'{__spec__.parent}._util',
+    f'{__spec__.parent}',  # pyrefly: ignore[unknown-attribute-access]
+    f'{__spec__.parent}._exceptions',  # pyrefly: ignore[unknown-attribute-access]
+    f'{__spec__.parent}._util',  # pyrefly: ignore[unknown-attribute-access]
 }
 
 import contextlib

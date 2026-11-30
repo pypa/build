@@ -7,8 +7,8 @@ __lazy_modules__ = {
     'importlib.metadata',
     'pathlib',
     'tempfile',
-    f'{__spec__.parent}',
-    f'{__spec__.parent}.env',
+    f'{__spec__.parent}',  # pyrefly: ignore[unknown-attribute-access]
+    f'{__spec__.parent}.env',  # pyrefly: ignore[unknown-attribute-access]
 }
 
 import importlib.metadata

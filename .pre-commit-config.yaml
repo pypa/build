@@ -56,7 +56,12 @@ repos:
     rev: 7f268b3b3aaf7feca756ca610e37971382976365 # frozen: v0.11.0
     hooks:
       - id: flake8-lazy
+        # Rewriting __lazy_modules__ drops the Pyrefly comments.
+        files: &lazy_imports_with_comments ^src/build/(__init__|_builder|env|util)\.py$
+        args: []
+      - id: flake8-lazy
         files: ^src/
+        exclude: *lazy_imports_with_comments
         args: [--apply=set]
   - repo: https://github.com/codespell-project/codespell
     rev: "57b21406f092110c18776e39b0bda50d37c945c8" # frozen: v2.4.3
