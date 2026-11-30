@@ -96,7 +96,7 @@ lint = [
   "prek",
 ]
 pyrefly = [
-  "pyrefly>=1.4",
+  "pyrefly>=1.5",
   { include-group = "typing" },
 ]
 release = [
@@ -199,9 +199,15 @@ errors.missing-override-decorator = false
 errors.unused-call-result = false
 # Attributes declared on the class are set later, in `__enter__`, `create`, or by argparse.
 errors.uninitialized-instance-variable = false
+# Mostly mocks, dynamic APIs, and library stubs
+errors.explicit-any-use = false
 preset = "all"
+
+[[tool.pyrefly.sub-config]]
+matches = "tests/**"
 # Mock attributes are dynamic.
-sub-config = [ { matches = "tests/**", errors.unknown-attribute-access = false } ]
+errors.unknown-attribute-access = false
+errors.protected-access = false
 
 [tool.pytest]
 ini_options.minversion = "6.0"

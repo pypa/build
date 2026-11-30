@@ -37,8 +37,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     skip_int = pytest.mark.skip(reason='integration tests not run (no --run-integration flag)')
     skip_other = pytest.mark.skip(reason='only integration tests are run (got --only-integration flag)')
+    run_integration: bool = config.option.run_integration
+    only_integration: bool = config.option.only_integration
 
-    if config.getoption('--run-integration') and config.getoption('--only-integration'):  # pragma: no cover
+    if run_integration and only_integration:  # pragma: no cover
         msg = "--run-integration and --only-integration can't be used together, choose one"
         raise pytest.UsageError(msg)
 
@@ -47,9 +49,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         is_integration_file = is_integration(item)
         if is_integration_file:  # pragma: no cover
-            if not config.getoption('--run-integration') and not config.getoption('--only-integration'):
+            if not run_integration and not only_integration:
                 item.add_marker(skip_int)
-        elif config.getoption('--only-integration'):  # pragma: no cover
+        elif only_integration:  # pragma: no cover
             item.add_marker(skip_other)
     # run integration tests after unit tests
     items.sort(key=is_integration)
@@ -58,7 +60,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 def _xfail_isolated_strict(item: pytest.Item, *, is_integration_file: bool) -> bool:
     if isinstance(item, pytest.Function) and hasattr(item, 'callspec'):
         args = item.callspec.params.get('args', [])
-        if isinstance(args, (list, tuple)) and '--no-isolation' not in args:
+        if isinstance(args, (list, tuple)) and '--no-isolation' not in args:  # pyrefly: ignore[partially-unknown-type]
             return True
     is_test_build = is_integration_file and isinstance(item, pytest.Function) and item.originalname == 'test_build'
     return not is_test_build
@@ -72,7 +74,7 @@ def is_integration(item: pytest.Item) -> bool:
 def pytest_runtest_call(item: pytest.Item) -> None:
     if item.get_closest_marker('contextvars'):
         if isinstance(item, pytest.Function):
-            wrapped_function = partial(contextvars.copy_context().run, item.obj)
+            wrapped_function: Callable[..., object] = partial(contextvars.copy_context().run, item.obj)
             item.obj = update_wrapper(wrapped_function, item.obj)
         else:
             msg = 'cannot rewrap non-function item'

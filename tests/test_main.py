@@ -859,10 +859,11 @@ def test_metadata_config_settings(
 
 def test_setup_cli_windows_colorama_available(mocker: pytest_mock.MockerFixture) -> None:
     mocker.patch('platform.system', return_value='Windows')
-    colorama = mocker.MagicMock()
+    init = mocker.Mock()
+    colorama = mocker.MagicMock(init=init)
     mocker.patch.dict('sys.modules', {'colorama': colorama})
     build.__main__._setup_cli(verbosity=0)
-    colorama.init.assert_called_once()
+    init.assert_called_once()
 
 
 def test_setup_cli_windows_colorama_missing(mocker: pytest_mock.MockerFixture) -> None:
@@ -1032,12 +1033,10 @@ def test_build_metadata_runner_without_extra_environ(
     @contextlib.contextmanager
     def fake_bootstrap(*_args: object, runner: SubprocessRunner, **_kwargs: object) -> Generator[unittest.mock.MagicMock]:
         captured_runners.append(runner)
-        builder = mocker.MagicMock()
         metadata_dir = tmp_path / 'metadata'
         metadata_dir.mkdir()
         (metadata_dir / 'METADATA').write_bytes(b'Metadata-Version: 2.2\nName: test\nVersion: 1.0\n')
-        builder.metadata_path.return_value = str(metadata_dir)
-        yield builder
+        yield mocker.MagicMock(metadata_path=mocker.Mock(return_value=str(metadata_dir)))
 
     mocker.patch('build.__main__._bootstrap_build_env', side_effect=fake_bootstrap)
     ctx_run = mocker.patch('build.__main__._ctx.run_subprocess')
