@@ -39,15 +39,9 @@ TYPE_CHECKING = False
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Mapping, Sequence
-    from typing import NotRequired, Self, TypedDict, TypeGuard
+    from typing import Self, TypeGuard
 
-    from ._types import ConfigSettings, Distribution, StrPath, SubprocessRunner, TOMLValue
-
-    # The validated ``[build-system]`` table.
-    BuildSystemTable = TypedDict(
-        'BuildSystemTable',
-        {'requires': list[str], 'build-backend': str, 'backend-path': NotRequired[list[str]]},
-    )
+    from ._types import BuildSystemTable, ConfigSettings, Distribution, StrPath, SubprocessRunner, TOMLValue
 
 
 _DEFAULT_BACKEND: BuildSystemTable = {
@@ -255,6 +249,23 @@ class ProjectBuilder:
         if ``pyproject.toml`` is missing or ``build-system`` is undefined.
         """
         return set(self._build_system['requires'])
+
+    @property
+    def build_system(self) -> BuildSystemTable:
+        """
+        The ``pyproject.toml``'s ``build-system`` table, or the default one
+        described in :pep:`517` and :pep:`518` if ``pyproject.toml`` is missing
+        or ``build-system`` is undefined.
+
+        The table is returned as a copy, so modifying it does not affect the builder.
+        """
+        build_system: BuildSystemTable = {
+            'requires': list(self._build_system['requires']),
+            'build-backend': self._build_system['build-backend'],
+        }
+        if backend_path := self._build_system.get('backend-path'):
+            build_system['backend-path'] = list(backend_path)
+        return build_system
 
     def get_requires_for_build(
         self,

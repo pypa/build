@@ -6,7 +6,7 @@ import os
 import typing
 
 
-__all__ = ['ConfigSettings', 'Distribution', 'JSONValue', 'StrPath', 'SubprocessRunner', 'TOMLValue']
+__all__ = ['BuildSystemTable', 'ConfigSettings', 'Distribution', 'JSONValue', 'StrPath', 'SubprocessRunner', 'TOMLValue']
 
 ConfigSettings = collections.abc.Mapping[str, str | collections.abc.Sequence[str]]
 Distribution = typing.Literal['sdist', 'wheel', 'editable']
@@ -32,6 +32,14 @@ TOMLValue: typing.TypeAlias = (
     | collections.abc.Sequence['TOMLValue']
     | collections.abc.Mapping[str, 'TOMLValue']
 )
+
+
+# The validated ``[build-system]`` table of a ``pyproject.toml``.
+BuildSystemTable = typing.TypedDict(
+    'BuildSystemTable',
+    {'requires': list[str], 'build-backend': str, 'backend-path': typing.NotRequired[list[str]]},
+)
+BuildSystemTable.__doc__ = """The validated ``[build-system]`` table of a ``pyproject.toml``."""
 
 
 class SubprocessRunner(typing.Protocol):

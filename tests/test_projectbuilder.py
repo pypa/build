@@ -313,6 +313,42 @@ def test_init_makes_source_dir_absolute(package_test_flit: str) -> None:
     assert os.path.isabs(builder.source_dir)
 
 
+def test_build_system(package_inline: str, package_legacy: str, package_test_flit: str) -> None:
+    # a project that declares requires, build-backend and backend-path
+    builder = build.ProjectBuilder(package_inline)
+    assert builder.build_system == {
+        'requires': [],
+        'build-backend': 'build',
+        'backend-path': ['.'],
+    }
+
+    builder = build.ProjectBuilder(package_test_flit)
+    assert builder.build_system == {
+        'requires': ['flit_core >=2,<4'],
+        'build-backend': 'flit_core.buildapi',
+    }
+
+    # no pyproject.toml, so the PEP 517 and PEP 518 defaults apply
+    builder = build.ProjectBuilder(package_legacy)
+    assert builder.build_system == {
+        'requires': ['setuptools >= 40.8.0'],
+        'build-backend': 'setuptools.build_meta:__legacy__',
+    }
+
+
+def test_build_system_returns_a_copy(package_inline: str) -> None:
+    builder = build.ProjectBuilder(package_inline)
+    build_system = builder.build_system
+    build_system['requires'].append('not-a-real-dependency')
+    build_system['backend-path'].append('somewhere-else')
+    build_system['build-backend'] = 'nonsense'
+    assert builder.build_system == {
+        'requires': [],
+        'build-backend': 'build',
+        'backend-path': ['.'],
+    }
+
+
 @pytest.mark.parametrize('distribution', ['wheel', 'sdist', 'editable'])
 def test_get_requires_for_build_missing_backend(
     packages_path: str, distribution: typing.Literal['sdist', 'wheel', 'editable']

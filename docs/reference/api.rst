@@ -134,5 +134,7 @@ Handling errors:
  Types
 *******
 
+.. autoclass:: build._types.BuildSystemTable()
+
 .. autoclass:: build._types.SubprocessRunner()
     :special-members: __call__
