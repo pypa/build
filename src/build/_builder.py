@@ -248,6 +248,21 @@ class ProjectBuilder:
         return self._python_executable
 
     @property
+    def build_system(self) -> BuildSystemTable:
+        """
+        The ``[build-system]`` table defined in ``pyproject.toml``, or the
+        default build system if ``pyproject.toml`` is missing or
+        ``[build-system]`` is undefined.
+        """
+        table: BuildSystemTable = {
+            'requires': list(self._build_system['requires']),
+            'build-backend': self._build_system['build-backend'],
+        }
+        if (backend_path := self._build_system.get('backend-path')) is not None:
+            table['backend-path'] = list(backend_path)
+        return table
+
+    @property
     def build_system_requires(self) -> set[str]:
         """
         The dependencies defined in the ``pyproject.toml``'s

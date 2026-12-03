@@ -72,13 +72,14 @@ Getting package metadata:
         metadata_dir = builder.metadata_path(tmpdir)
         # Read METADATA file from metadata_dir to extract package info
 
-Accessing build dependencies:
+Accessing build system information:
 
 .. code-block:: python
 
     from build import ProjectBuilder
 
     builder = ProjectBuilder(".")
+    print(f"Build backend: {builder.build_system['build-backend']}")
     requires = builder.build_system_requires
     print(f"Build requires: {requires}")
 

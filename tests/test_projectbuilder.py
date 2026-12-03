@@ -872,3 +872,54 @@ def test_backend_path_invalid_directory(tmp_path: pathlib.Path, setup: Callable[
     setup(tmp_path)
     with pytest.raises(build.BuildSystemTableValidationError, match='does not exist or is not a directory'):
         build.ProjectBuilder(tmp_path)
+
+
+def test_build_system_property(mocker: pytest_mock.MockerFixture, package_legacy: str, tmp_path: pathlib.Path) -> None:
+    mocker.patch('pyproject_hooks.BuildBackendHookCaller', autospec=True)
+
+    legacy_builder = build.ProjectBuilder(package_legacy)
+    assert legacy_builder.build_system == DEFAULT_BACKEND
+
+    (tmp_path / 'backend').mkdir()
+    (tmp_path / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = ["setuptools >= 61.0"]
+            build-backend = "custom_backend:build"
+            backend-path = ["backend"]
+        """),
+        encoding='utf-8',
+    )
+    custom_builder = build.ProjectBuilder(tmp_path)
+    assert custom_builder.build_system == {
+        'requires': ['setuptools >= 61.0'],
+        'build-backend': 'custom_backend:build',
+        'backend-path': ['backend'],
+    }
+
+
+def test_build_system_property_returns_copy(mocker: pytest_mock.MockerFixture, tmp_path: pathlib.Path) -> None:
+    mocker.patch('pyproject_hooks.BuildBackendHookCaller', autospec=True)
+
+    (tmp_path / 'backend').mkdir()
+    (tmp_path / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = ["flit-core"]
+            build-backend = "flit_core.buildapi"
+            backend-path = ["backend"]
+        """),
+        encoding='utf-8',
+    )
+    builder = build.ProjectBuilder(tmp_path)
+    table = builder.build_system
+    table['requires'].append('other')
+    table['build-backend'] = 'mutated'
+    assert 'backend-path' in table
+    table['backend-path'].append('other-dir')
+
+    assert builder.build_system == {
+        'requires': ['flit-core'],
+        'build-backend': 'flit_core.buildapi',
+        'backend-path': ['backend'],
+    }
