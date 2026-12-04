@@ -231,7 +231,7 @@ def _bootstrap_build_env(
         builder = ProjectBuilder(srcdir, runner=runner)
 
         if not skip_dependency_check and (missing := builder.check_dependencies(distribution, config_settings)):
-            _cprint()
+            _cprint(file=sys.stderr)
             _error(format_unmet_dependencies(missing))
 
         yield builder
@@ -280,19 +280,19 @@ def _handle_build_error(*, env_dir: str | None, sdist_extract_dir: StrPath | Non
     except BuildBackendException as e:
         hint = _build_failure_hint(env_dir, sdist_extract_dir, isolation=isolation)
         if isinstance(e.exception, subprocess.CalledProcessError):
-            _cprint()
+            _cprint(file=sys.stderr)
             _cprint('{yellow}TIP{reset} {}', hint, file=sys.stderr)
             _error(str(e))
 
         inner_exception = e.exception
         tb_lines = traceback.format_exception(inner_exception, limit=-1)
         tb = ''.join(tb_lines)
-        _cprint('\n{dim}{}{reset}\n', tb.strip('\n'))
+        _cprint('\n{dim}{}{reset}\n', tb.strip('\n'), file=sys.stderr)
         _cprint('{yellow}TIP{reset} {}', hint, file=sys.stderr)
         _error(str(e))
     except Exception as e:  # pragma: no cover
         tb = traceback.format_exc().strip('\n')
-        _cprint('\n{dim}{}{reset}\n', tb)
+        _cprint('\n{dim}{}{reset}\n', tb, file=sys.stderr)
         _error(str(e))
 
 

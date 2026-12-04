@@ -333,7 +333,9 @@ def test_build_package_via_sdist_passes_config_settings_to_build(mocker: pytest_
     )
 
 
-def test_build_no_isolation_check_deps_not_installed(mocker: pytest_mock.MockerFixture, package_test_flit: str) -> None:
+def test_build_no_isolation_check_deps_not_installed(
+    mocker: pytest_mock.MockerFixture, package_test_flit: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     error = mocker.patch('build.__main__._error')
     build_cmd = mocker.patch('build.ProjectBuilder.build', return_value='something')
     mocker.patch('build.ProjectBuilder.check_dependencies', return_value=[('foo>=1.0',)])
@@ -345,6 +347,7 @@ def test_build_no_isolation_check_deps_not_installed(mocker: pytest_mock.MockerF
     error.assert_called_once_with(
         f'Unmet dependencies (checked against {sys.executable}):\n\tfoo>=1.0\n\t\twanted: >=1.0\n\t\tfound: not installed'
     )
+    assert capsys.readouterr().out == ''
 
 
 def test_build_no_isolation_check_deps_version_mismatch(mocker: pytest_mock.MockerFixture, package_test_flit: str) -> None:
@@ -910,6 +913,28 @@ def test_handle_build_error_prints_debug_tip_on_subprocess_failure(
     assert 'TIP' in err
     assert 'pass --env-dir and --sdist-extract-dir' in err
     assert 'troubleshooting.html#debug-a-failed-build' in err
+
+
+@pytest.mark.parametrize(
+    'exception',
+    [ValueError('test error'), subprocess.CalledProcessError(1, ['backend'])],
+    ids=['backend-exception', 'subprocess-error'],
+)
+def test_handle_build_error_writes_to_stderr(
+    mocker: pytest_mock.MockerFixture,
+    capsys: pytest.CaptureFixture[str],
+    exception: Exception,
+) -> None:
+    mocker.patch('build.__main__._error', side_effect=SystemExit(1))
+
+    with pytest.raises(SystemExit), build.__main__._handle_build_error(env_dir=None, sdist_extract_dir=None, isolation=True):
+        raise build.BuildBackendException(exception)
+
+    out, err = capsys.readouterr()
+    assert out == ''
+    assert 'TIP' in err
+    if isinstance(exception, ValueError):
+        assert 'ValueError: test error' in err
 
 
 @pytest.mark.parametrize(
