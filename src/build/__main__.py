@@ -28,6 +28,7 @@ __lazy_modules__ = {
 }
 
 import argparse
+import collections
 import contextlib
 import contextvars
 import hashlib
@@ -43,6 +44,7 @@ import traceback
 import warnings
 import zipfile
 
+from collections.abc import Callable
 from functools import partial
 from pathlib import PurePosixPath
 from typing import NoReturn, TextIO, TypedDict
@@ -836,6 +838,99 @@ def _select_build(
     return partial(build_package_via_sdist, distributions=['wheel'], sdist_extract_dir=args.sdist_extract_dir)
 
 
+class _SdistPathEscape(Exception):
+    def __init__(self, symlink: str | None) -> None:
+        super().__init__(symlink)
+        self.symlink = symlink
+
+
+class _SdistPathLoop(Exception):
+    def __init__(self, symlink: str | None) -> None:
+        super().__init__(symlink)
+        self.symlink = symlink
+
+
+def _resolve_sdist_path(
+    components: tuple[str, ...] | list[str],
+    symlink_targets: dict[str, str],
+    canonical_targets: dict[str, str],
+    *,
+    cap: int = 100,
+) -> list[str]:
+    resolved: list[str] = []
+    pending: collections.deque[str] = collections.deque(components)
+    expansions = 0
+    last_symlink: str | None = None
+    while pending:
+        component = pending.popleft()
+        if component in ('', '.'):
+            continue
+        if component == '..':
+            if not resolved:
+                raise _SdistPathEscape(last_symlink)
+            resolved.pop()
+            continue
+        resolved.append(component)
+        target = canonical_targets.get('/'.join(resolved))
+        if target is None:
+            target = symlink_targets.get('/'.join(resolved))
+        if target is not None:
+            if PurePosixPath(target).is_absolute():
+                raise _SdistPathEscape('/'.join(resolved))
+            expansions += 1
+            if expansions > cap:
+                raise _SdistPathLoop('/'.join(resolved))
+            last_symlink = '/'.join(resolved)
+            del resolved[-1]
+            pending = collections.deque(PurePosixPath(target).parts) + pending
+    return resolved
+
+
+def _canonical_sdist_symlink_names(archive_path: StrPath, symlink_targets: dict[str, str]) -> dict[str, str]:
+    canonical_names: dict[str, str] = {}
+    converged = False
+    for _ in range(len(symlink_targets) + 1):
+        canonical_targets = {canon: symlink_targets[raw] for raw, canon in canonical_names.items()}
+        fresh: dict[str, str] = {}
+        for name in symlink_targets:
+            parent = PurePosixPath(name).parent
+            if parent == PurePosixPath('.'):
+                resolved_parent: list[str] = []
+            else:
+                try:
+                    resolved_parent = _resolve_sdist_path(parent.parts, symlink_targets, canonical_targets)
+                except (_SdistPathEscape, _SdistPathLoop):
+                    continue
+            fresh[name] = '/'.join([*resolved_parent, PurePosixPath(name).name])
+        if fresh == canonical_names:
+            converged = True
+            break
+        canonical_names = fresh
+    if not converged or len(canonical_names) != len(symlink_targets):
+        msg = f'source distribution {archive_path} contains symlinks that cannot be resolved inside the extraction directory'
+        raise BuildException(msg)
+    return canonical_names
+
+
+def _check_sdist_members_resolve_inside(
+    archive_path: StrPath,
+    normalized_members: list[tuple[str, tarfile.TarInfo]],
+    symlink_targets: dict[str, str],
+    canonical_targets: dict[str, str],
+) -> None:
+    for name, member in normalized_members:
+        if member.issym():
+            continue
+        try:
+            _resolve_sdist_path(PurePosixPath(name).parts, symlink_targets, canonical_targets)
+        except (_SdistPathEscape, _SdistPathLoop) as exc:
+            if exc.symlink is not None:
+                msg = f'source distribution {archive_path} contains {name!r} inside symlinked directory {exc.symlink!r}'
+            else:
+                msg = f'source distribution {archive_path} contains {name!r} resolving outside the extraction directory'
+            raise BuildException(msg) from None
+
+
 @contextlib.contextmanager
 def _prepare_sdist_archive(archive_path: StrPath, *, extract_dir: StrPath) -> Generator[tuple[Callable[[StrPath], None], str]]:
 
@@ -849,7 +944,8 @@ def _prepare_sdist_archive(archive_path: StrPath, *, extract_dir: StrPath) -> Ge
     extract_dir = os.fspath(extract_dir)
 
     with tarfile.open(archive_path) as archive:
-        safe_members = [tarfile.data_filter(m, extract_dir) for m in archive.getmembers()]
+        raw_members = archive.getmembers()
+        safe_members = [tarfile.data_filter(m, extract_dir) for m in raw_members]
 
         # Remove redundant dots for validation only; do not collapse '..' across symlinks.
         normalized_members = [(PurePosixPath(m.name).as_posix(), m) for m in safe_members]
@@ -869,11 +965,34 @@ def _prepare_sdist_archive(archive_path: StrPath, *, extract_dir: StrPath) -> Ge
             )
             raise BuildException(msg)
 
+        raw_names = [(PurePosixPath(m.name).as_posix(), m) for m in raw_members]
+        symlink_targets = {name: member.linkname for name, member in raw_names if member.issym()}
+        canonical_names = _canonical_sdist_symlink_names(archive_path, symlink_targets)
+        canonical_targets = {canon: symlink_targets[raw] for raw, canon in canonical_names.items()}
+        _check_sdist_members_resolve_inside(archive_path, raw_names, symlink_targets, canonical_targets)
+        for raw_name, linkname in symlink_targets.items():
+            canonical = canonical_names[raw_name]
+            parent = PurePosixPath(canonical).parent
+            prefix = [] if parent == PurePosixPath('.') else list(parent.parts)
+            try:
+                _resolve_sdist_path([*prefix, *PurePosixPath(linkname).parts], symlink_targets, canonical_targets)
+            except _SdistPathEscape:
+                msg = (
+                    f'source distribution {archive_path} contains symlink {canonical!r} '
+                    f'pointing outside the extraction directory'
+                )
+                raise BuildException(msg) from None
+            except _SdistPathLoop:
+                msg = (
+                    f'source distribution {archive_path} contains symlink {canonical!r} whose target '
+                    f'cannot be resolved inside the extraction directory'
+                )
+                raise BuildException(msg) from None
+
         yield (
             partial(
                 archive.extractall,
-                # We filtered the member list further up so we don't need to do it again.
-                filter='fully_trusted',
+                filter='data',
                 members=safe_members,
             ),
             top_level_dir,

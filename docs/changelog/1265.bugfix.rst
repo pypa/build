@@ -1,0 +1,1 @@
+Resolve each symlink target against the extraction directory when validating sdist members, and re-validate members with the tarfile data filter while extracting, so a symlink chain can no longer write outside the extraction directory.

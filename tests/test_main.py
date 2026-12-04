@@ -1223,6 +1223,295 @@ def test_extract_sdist_rejects_absolute_symlink(tmp_path: pathlib.Path) -> None:
         cm.__enter__()
 
 
+def test_extract_sdist_rejects_symlink_chain_traversal(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / 'home' / 'authorized_keys'
+    target.parent.mkdir()
+    target.write_bytes(b'original\n')
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    payload = b'written by archive\n'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0/self')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '.'
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0/' + 'self/' * 30 + 'fsroot')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '/'.join(['..'] * 31)
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0/fsroot/' + target.relative_to(target.anchor).as_posix())
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+
+    cm = build.__main__._extract_sdist(str(archive))
+    with pytest.raises(build.BuildException, match='inside symlinked directory'):
+        cm.__enter__()
+    assert target.read_bytes() == b'original\n'
+
+
+def test_extract_sdist_rejects_escape_through_symlinked_parent(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / 'pwned.txt'
+    archive = tmp_path / 'demo-1.0.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.2\nName: demo\nVersion: 1.0.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0.0/self')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '.'
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0.0/self/escape')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '../..'
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0.0/self/escape/pwned.txt')
+        body = b'evil\n'
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+
+    cm = build.__main__._extract_sdist(str(archive))
+    with pytest.raises(build.BuildException, match='inside symlinked directory'):
+        cm.__enter__()
+    assert not target.exists()
+
+
+def test_extract_sdist_accepts_symlink_without_members_below_it(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.2\nName: demo\nVersion: 1.0.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0.0/pyproject.toml')
+        config = b'[build-system]\nrequires = []\nbuild-backend = "noop"\n'
+        info.size = len(config)
+        tar.addfile(info, io.BytesIO(config))
+        info = tarfile.TarInfo(name='demo-1.0.0/link')
+        info.type = tarfile.SYMTYPE
+        info.linkname = 'pyproject.toml'
+        tar.addfile(info)
+
+    with build.__main__._extract_sdist(str(archive)) as extracted:
+        assert os.path.isfile(os.path.join(extracted, 'PKG-INFO'))
+        assert os.path.islink(os.path.join(extracted, 'link'))
+        assert os.path.isfile(os.path.join(extracted, 'link'))
+
+
+def test_extract_sdist_accepts_member_below_in_tree_symlink(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.2\nName: demo\nVersion: 1.0.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0.0/real/file.txt')
+        body = b'real\n'
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+        info = tarfile.TarInfo(name='demo-1.0.0/link')
+        info.type = tarfile.SYMTYPE
+        info.linkname = 'real'
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0.0/link/other.txt')
+        body = b'other\n'
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+
+    with build.__main__._extract_sdist(str(archive)) as extracted:
+        assert os.path.islink(os.path.join(extracted, 'link'))
+        assert (pathlib.Path(extracted) / 'link' / 'other.txt').read_bytes() == b'other\n'
+        assert (pathlib.Path(extracted) / 'real' / 'other.txt').read_bytes() == b'other\n'
+
+
+def test_extract_sdist_accepts_member_below_in_tree_symlink_after_child(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.2\nName: demo\nVersion: 1.0.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0.0/real/file.txt')
+        body = b'real\n'
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+        info = tarfile.TarInfo(name='demo-1.0.0/link/other.txt')
+        body = b'other\n'
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+        info = tarfile.TarInfo(name='demo-1.0.0/link')
+        info.type = tarfile.SYMTYPE
+        info.linkname = 'real'
+        tar.addfile(info)
+
+    with build.__main__._extract_sdist(str(archive)) as extracted:
+        assert (pathlib.Path(extracted) / 'link' / 'other.txt').read_bytes() == b'other\n'
+
+
+def test_extract_sdist_accepts_member_below_dot_symlink(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0/self')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '.'
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='./demo-1.0/self/x.txt')
+        body = b'x\n'
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+
+    with build.__main__._extract_sdist(str(archive)) as extracted:
+        assert os.path.islink(os.path.join(extracted, 'self'))
+        assert (pathlib.Path(extracted) / 'self' / 'x.txt').read_bytes() == b'x\n'
+        assert (pathlib.Path(extracted) / 'x.txt').read_bytes() == b'x\n'
+
+
+def test_extract_sdist_accepts_member_below_nested_dot_symlinks(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0/self')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '.'
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0/self/self/x.txt')
+        body = b'x\n'
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+
+    with build.__main__._extract_sdist(str(archive)) as extracted:
+        assert os.path.islink(os.path.join(extracted, 'self'))
+        assert (pathlib.Path(extracted) / 'self' / 'self' / 'x.txt').read_bytes() == b'x\n'
+        assert (pathlib.Path(extracted) / 'x.txt').read_bytes() == b'x\n'
+
+
+def test_extract_sdist_rejects_lone_symlink_pointing_outside(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0/self')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '.'
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0/' + 'self/' * 30 + 'evil')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '/'.join(['..'] * 31)
+        tar.addfile(info)
+
+    cm = build.__main__._extract_sdist(str(archive))
+    with pytest.raises(build.BuildException, match='pointing outside the extraction directory'):
+        cm.__enter__()
+
+
+def test_extract_sdist_rejects_symlink_chain_exceeding_expansion_cap(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        for index in range(101):
+            info = tarfile.TarInfo(name=f'demo-1.0/l{index}')
+            info.type = tarfile.SYMTYPE
+            info.linkname = f'l{index + 1}' if index < 100 else 'real'
+            tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0/l0/file.txt')
+        body = b'file\n'
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+
+    cm = build.__main__._extract_sdist(str(archive))
+    with pytest.raises(build.BuildException, match='inside symlinked directory'):
+        cm.__enter__()
+
+
+def test_extract_sdist_rejects_self_referential_lone_symlink(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0/loop')
+        info.type = tarfile.SYMTYPE
+        info.linkname = 'loop'
+        tar.addfile(info)
+
+    cm = build.__main__._extract_sdist(str(archive))
+    with pytest.raises(build.BuildException, match='whose target cannot be resolved inside the extraction directory'):
+        cm.__enter__()
+
+
+def test_prepare_sdist_archive_accepts_top_level_symlink(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0')
+        info.type = tarfile.SYMTYPE
+        info.linkname = 'real'
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+
+    with build.__main__._prepare_sdist_archive(str(archive), extract_dir=tmp_path) as (_, top_level_dir):
+        assert top_level_dir == 'demo-1.0'
+
+
+def test_extract_sdist_rejects_symlink_with_unresolvable_parent(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        info = tarfile.TarInfo(name='demo-1.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n'
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+        info = tarfile.TarInfo(name='demo-1.0/link')
+        info.type = tarfile.SYMTYPE
+        info.linkname = 'link'
+        tar.addfile(info)
+        info = tarfile.TarInfo(name='demo-1.0/link/child')
+        info.type = tarfile.SYMTYPE
+        info.linkname = 'x'
+        tar.addfile(info)
+
+    cm = build.__main__._extract_sdist(str(archive))
+    with pytest.raises(build.BuildException, match='cannot be resolved inside the extraction directory'):
+        cm.__enter__()
+
+
+def test_canonical_sdist_symlink_names_rejects_nonconverging_names() -> None:
+    with pytest.raises(build.BuildException, match='cannot be resolved inside the extraction directory'):
+        build.__main__._canonical_sdist_symlink_names('demo-1.0.tar.gz', {'demo-1.0/a': 'b/c/..', 'demo-1.0/a/c': 'q/r'})
+
+
+def test_resolve_sdist_path_skips_empty_and_dot_components() -> None:
+    assert build.__main__._resolve_sdist_path(('', 'demo-1.0', '.', 'x.txt'), {}, {}) == ['demo-1.0', 'x.txt']
+
+
+def test_resolve_sdist_path_rejects_absolute_symlink_target() -> None:
+    with pytest.raises(build.__main__._SdistPathEscape):
+        build.__main__._resolve_sdist_path(('demo-1.0', 'link'), {'demo-1.0/link': '/etc/passwd'}, {})
+
+
+def test_check_sdist_members_rejects_member_resolving_outside() -> None:
+    member = tarfile.TarInfo(name='../escape.txt')
+    with pytest.raises(build.BuildException, match='resolving outside the extraction directory'):
+        build.__main__._check_sdist_members_resolve_inside('demo-1.0.tar.gz', [('../escape.txt', member)], {}, {})
+
+
 @pytest.mark.parametrize('symlink', [False, True], ids=['parent-component', 'symlink-parent-component'])
 def test_extract_sdist_preserves_parent_component_validation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, symlink: bool
