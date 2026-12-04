@@ -1,0 +1,1 @@
+Reject source distributions containing members below a symlinked directory, and re-validate members with the tarfile data filter while extracting, so a symlink chain can no longer write outside the extraction directory.
