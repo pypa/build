@@ -778,6 +778,28 @@ ERROR Failed to create venv. Maybe try installing virtualenv.
     )
 
 
+def test_logging_output_install_failure(
+    mocker: pytest_mock.MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    package_test_flit: str,
+    tmp_dir: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    env = mocker.create_autospec(build.env.DefaultIsolatedEnv, instance=True)
+    env.__enter__.return_value = env
+    env.install.side_effect = subprocess.CalledProcessError(1, ['pip', 'install'])
+    mocker.patch('build.__main__.DefaultIsolatedEnv', return_value=env)
+    monkeypatch.setenv('NO_COLOR', '')
+
+    with pytest.raises(SystemExit) as exc_info:
+        build.__main__.main([package_test_flit, '-o', tmp_dir])
+
+    assert exc_info.value.code == 1
+    out, err = capsys.readouterr()
+    assert out == ''
+    assert err == 'ERROR Failed to install build dependencies\n'
+
+
 @pytest.mark.contextvars
 @pytest.mark.network
 def test_verbose_logging_output(

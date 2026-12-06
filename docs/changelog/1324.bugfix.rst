@@ -1,0 +1,1 @@
+Report a failed build dependency install as an ``ERROR`` line instead of a Python traceback - by :user:`vinilpolepalli`

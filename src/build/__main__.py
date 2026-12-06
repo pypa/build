@@ -215,7 +215,12 @@ def _bootstrap_build_env(
         with DefaultIsolatedEnv(installer=installer, path=env_dir) as env:
             builder = ProjectBuilder.from_isolated_env(env, srcdir, runner=runner)
 
-            install = partial(env.install, constraints_txt_path=dependency_constraints_txt)
+            def install(requirements: set[str]) -> None:
+                try:
+                    env.install(requirements, constraints_txt_path=dependency_constraints_txt)
+                except subprocess.CalledProcessError as exc:
+                    # The installer's output has already been logged, so its traceback adds nothing.
+                    raise FailedProcessError(exc, 'Failed to install build dependencies') from None
 
             # first install the build dependencies
             install(builder.build_system_requires)
