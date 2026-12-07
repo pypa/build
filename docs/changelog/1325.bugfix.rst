@@ -1,0 +1,2 @@
+Report corrupt or unreadable wheel archives in ``--metadata`` as a ``BuildException`` error instead of a traceback - by
+:user:`TranHoaiPhu`

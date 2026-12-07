@@ -1719,3 +1719,58 @@ def test_metadata_from_wheel_without_dist_info(tmp_path: pathlib.Path, capsys: p
         build.__main__.main([str(path), '--metadata'])
 
     assert 'is not a valid wheel' in capsys.readouterr().err
+
+
+def test_metadata_from_corrupt_wheel_reports_error_without_traceback(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / 'broken-1.0.0-py3-none-any.whl'
+    path.write_bytes(b'not a zip file')
+    monkeypatch.delenv('FORCE_COLOR', raising=False)
+    monkeypatch.setenv('NO_COLOR', '')
+
+    with pytest.raises(SystemExit) as exc_info:
+        build.__main__.main([str(path), '--metadata'])
+
+    assert exc_info.value.code == 1
+    out, err = capsys.readouterr()
+    assert out == ''
+    assert err.startswith(f'ERROR {str(path)!r} is not a valid wheel:')
+
+
+@pytest.mark.parametrize('compression', [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED], ids=['stored', 'deflated'])
+def test_metadata_from_corrupt_wheel_entry(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    compression: int,
+) -> None:
+    path = tmp_path / 'corrupt-1.0.0-py3-none-any.whl'
+    member = 'demo-1.0.0.dist-info/METADATA'
+    payload = 'Metadata-Version: 2.1\nName: demo\nVersion: 1.0.0\n\n' * 4
+    with zipfile.ZipFile(path, 'w', compression=compression) as archive:
+        archive.writestr(member, payload)
+        info = archive.getinfo(member)
+    pos = info.header_offset + 30 + len(member)
+    raw = bytearray(path.read_bytes())
+    raw[pos] ^= 0xFF
+    path.write_bytes(raw)
+    monkeypatch.delenv('FORCE_COLOR', raising=False)
+    monkeypatch.setenv('NO_COLOR', '')
+
+    with pytest.raises(SystemExit) as exc_info:
+        build.__main__.main([str(path), '--metadata'])
+
+    assert exc_info.value.code == 1
+    out, err = capsys.readouterr()
+    assert out == ''
+    assert err.startswith(f'ERROR {str(path)!r} is not a valid wheel:')
+
+
+def test_wheel_metadata_oserror(tmp_path: pathlib.Path, mocker: pytest_mock.MockerFixture) -> None:
+    mocker.patch('zipfile.ZipFile', side_effect=OSError('permission denied'))
+
+    with pytest.raises(build.BuildException, match='is not a valid wheel: permission denied'):
+        build.__main__._wheel_metadata(tmp_path / 'unreadable.whl')

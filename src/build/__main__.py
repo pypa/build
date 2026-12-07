@@ -25,6 +25,7 @@ __lazy_modules__ = {
     'traceback',
     'warnings',
     'zipfile',
+    'zlib',
 }
 
 import argparse
@@ -42,6 +43,7 @@ import textwrap
 import traceback
 import warnings
 import zipfile
+import zlib
 
 from functools import partial
 from pathlib import PurePosixPath
@@ -470,12 +472,16 @@ def _build_metadata(
 
 
 def _wheel_metadata(wheel: StrPath) -> bytes:
-    with zipfile.ZipFile(wheel) as archive:
-        names = [name for name in archive.namelist() if name.count('/') == 1 and name.endswith('.dist-info/METADATA')]
-        if len(names) != 1:
-            msg = f'{os.fspath(wheel)!r} is not a valid wheel: expected one .dist-info/METADATA, found {len(names)}'
-            raise BuildException(msg)
-        return archive.read(names[0])
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            names = [name for name in archive.namelist() if name.count('/') == 1 and name.endswith('.dist-info/METADATA')]
+            if len(names) != 1:
+                msg = f'{os.fspath(wheel)!r} is not a valid wheel: expected one .dist-info/METADATA, found {len(names)}'
+                raise BuildException(msg)
+            return archive.read(names[0])
+    except (OSError, zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:
+        msg = f'{os.fspath(wheel)!r} is not a valid wheel: {exc}'
+        raise BuildException(msg) from exc
 
 
 def _print_metadata(raw_metadata: bytes) -> None:
