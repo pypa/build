@@ -53,7 +53,7 @@ repos:
         args: [--fix]
       - id: ruff-format
   - repo: https://github.com/henryiii/flake8-lazy
-    rev: 902f401b8bf051ff7e0acb03c4bee38005204859  # frozen: v1.0.0
+    rev: 902f401b8bf051ff7e0acb03c4bee38005204859 # frozen: v1.0.0
     hooks:
       - id: flake8-lazy
         files: ^src/
