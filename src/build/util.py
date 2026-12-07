@@ -3,13 +3,7 @@
 from __future__ import annotations
 
 
-__lazy_modules__ = {
-    'importlib.metadata',
-    'pathlib',
-    'tempfile',
-    f'{__spec__.parent}',  # pyrefly: ignore[unknown-attribute-access]
-    f'{__spec__.parent}.env',  # pyrefly: ignore[unknown-attribute-access]
-}
+__lazy_modules__ = {'build', 'build.env', 'importlib.metadata', 'pathlib', 'tempfile'}
 
 import importlib.metadata
 import pathlib

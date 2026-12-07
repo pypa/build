@@ -4,14 +4,14 @@ from __future__ import annotations
 
 
 __lazy_modules__ = {
+    'build',
+    'build._exceptions',
+    'build._util',
     'difflib',
     'subprocess',
     'tomllib',
     'warnings',
     'zipfile',
-    f'{__spec__.parent}',  # pyrefly: ignore[unknown-attribute-access]
-    f'{__spec__.parent}._exceptions',  # pyrefly: ignore[unknown-attribute-access]
-    f'{__spec__.parent}._util',  # pyrefly: ignore[unknown-attribute-access]
 }
 
 import contextlib

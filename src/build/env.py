@@ -2,6 +2,10 @@ from __future__ import annotations
 
 
 __lazy_modules__ = {
+    'build',
+    'build._ctx',
+    'build._exceptions',
+    'build._util',
     'contextlib',
     'importlib.metadata',
     'importlib.util',
@@ -13,10 +17,6 @@ __lazy_modules__ = {
     'sysconfig',
     'tempfile',
     'warnings',
-    f'{__spec__.parent}',  # pyrefly: ignore[unknown-attribute-access]
-    f'{__spec__.parent}._ctx',  # pyrefly: ignore[unknown-attribute-access]
-    f'{__spec__.parent}._exceptions',  # pyrefly: ignore[unknown-attribute-access]
-    f'{__spec__.parent}._util',  # pyrefly: ignore[unknown-attribute-access]
 }
 
 import abc

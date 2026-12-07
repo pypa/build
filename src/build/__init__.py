@@ -6,10 +6,10 @@ from __future__ import annotations
 
 
 __lazy_modules__ = {
-    f'{__spec__.parent}._builder',  # pyrefly: ignore[unknown-attribute-access]
-    f'{__spec__.parent}._exceptions',  # pyrefly: ignore[unknown-attribute-access]
-    f'{__spec__.parent}._types',  # pyrefly: ignore[unknown-attribute-access]
-    f'{__spec__.parent}._util',  # pyrefly: ignore[unknown-attribute-access]
+    'build._builder',
+    'build._exceptions',
+    'build._types',
+    'build._util',
 }
 
 from ._builder import ProjectBuilder
