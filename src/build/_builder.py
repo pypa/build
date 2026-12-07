@@ -4,14 +4,14 @@ from __future__ import annotations
 
 
 __lazy_modules__ = {
+    'build',
+    'build._exceptions',
+    'build._util',
     'difflib',
     'subprocess',
     'tomllib',
     'warnings',
     'zipfile',
-    f'{__spec__.parent}',
-    f'{__spec__.parent}._exceptions',
-    f'{__spec__.parent}._util',
 }
 
 import contextlib

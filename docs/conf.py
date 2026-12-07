@@ -15,8 +15,7 @@ import warnings
 import build
 
 
-if hasattr(__builtins__, 'EncodingWarning'):
-    warnings.filterwarnings('ignore', category=EncodingWarning, module='sphinx_copybutton')
+warnings.filterwarnings('ignore', category=EncodingWarning, module='sphinx_copybutton')
 
 
 # -- Project information -----------------------------------------------------

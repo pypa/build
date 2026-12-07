@@ -2,6 +2,10 @@ from __future__ import annotations
 
 
 __lazy_modules__ = {
+    'build',
+    'build._ctx',
+    'build._exceptions',
+    'build._util',
     'contextlib',
     'importlib.metadata',
     'importlib.util',
@@ -13,10 +17,6 @@ __lazy_modules__ = {
     'sysconfig',
     'tempfile',
     'warnings',
-    f'{__spec__.parent}',
-    f'{__spec__.parent}._ctx',
-    f'{__spec__.parent}._exceptions',
-    f'{__spec__.parent}._util',
 }
 
 import abc

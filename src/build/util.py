@@ -3,13 +3,7 @@
 from __future__ import annotations
 
 
-__lazy_modules__ = {
-    'importlib.metadata',
-    'pathlib',
-    'tempfile',
-    f'{__spec__.parent}',
-    f'{__spec__.parent}.env',
-}
+__lazy_modules__ = {'build', 'build.env', 'importlib.metadata', 'pathlib', 'tempfile'}
 
 import importlib.metadata
 import pathlib

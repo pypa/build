@@ -53,11 +53,11 @@ repos:
         args: [--fix]
       - id: ruff-format
   - repo: https://github.com/henryiii/flake8-lazy
-    rev: 7f268b3b3aaf7feca756ca610e37971382976365 # frozen: v0.11.0
+    rev: 902f401b8bf051ff7e0acb03c4bee38005204859 # frozen: v1.0.0
     hooks:
       - id: flake8-lazy
-        files: ^src/
-        args: [--apply=set]
+        files: ^src/build/(__init__|_builder|env|util)\.py$
+        args: [--apply=set, --prefer-absolute]
   - repo: https://github.com/codespell-project/codespell
     rev: "57b21406f092110c18776e39b0bda50d37c945c8" # frozen: v2.4.3
     hooks:
