@@ -45,7 +45,7 @@ def test_make_extra_environ_overrides_pythonpath() -> None:
 
 def test_installed_versions(mocker: pytest_mock.MockerFixture) -> None:
     env = build.env.DefaultIsolatedEnv()
-    mocker.patch.object(env, '_env_backend', SimpleNamespace(purelib='/purelib'), create=True)
+    mocker.patch.object(env, '_env_backend', SimpleNamespace(purelib='/purelib', platlib='/purelib'), create=True)
     distributions = mocker.patch(
         'importlib.metadata.distributions',
         return_value=[
@@ -59,6 +59,40 @@ def test_installed_versions(mocker: pytest_mock.MockerFixture) -> None:
 
     assert versions == {'setuptools': '80.9.0', 'wheel': '0.45.1'}
     distributions.assert_called_once_with(path=['/purelib'])
+
+
+def test_installed_versions_platlib_distinct_paths(mocker: pytest_mock.MockerFixture) -> None:
+    env = build.env.DefaultIsolatedEnv()
+    mocker.patch.object(env, '_env_backend', SimpleNamespace(purelib='/purelib', platlib='/platlib'), create=True)
+    distributions = mocker.patch(
+        'importlib.metadata.distributions',
+        return_value=[SimpleNamespace(name='cython', version='3.0.11')],
+    )
+
+    versions = env.installed_versions(['Cython >= 3.0'])
+
+    assert versions == {'cython': '3.0.11'}
+    distributions.assert_called_once_with(path=['/purelib', '/platlib'])
+
+
+def test_installed_versions_reads_platlib_metadata(mocker: pytest_mock.MockerFixture, tmp_path: pathlib.Path) -> None:
+    purelib = tmp_path / 'lib'
+    platlib = tmp_path / 'lib64'
+    (purelib / 'pure_pkg-1.0.dist-info').mkdir(parents=True)
+    (purelib / 'pure_pkg-1.0.dist-info' / 'METADATA').write_text(
+        'Metadata-Version: 2.1\nName: pure-pkg\nVersion: 1.0\n', encoding='utf-8'
+    )
+    (platlib / 'native_pkg-2.3.dist-info').mkdir(parents=True)
+    (platlib / 'native_pkg-2.3.dist-info' / 'METADATA').write_text(
+        'Metadata-Version: 2.1\nName: native-pkg\nVersion: 2.3\n', encoding='utf-8'
+    )
+
+    env = build.env.DefaultIsolatedEnv()
+    mocker.patch.object(env, '_env_backend', SimpleNamespace(purelib=str(purelib), platlib=str(platlib)), create=True)
+
+    versions = env.installed_versions(['pure-pkg >= 1.0', 'native-pkg'])
+
+    assert versions == {'pure-pkg': '1.0', 'native-pkg': '2.3'}
 
 
 @pytest.mark.parametrize('installer', build.env.INSTALLERS)
@@ -525,7 +559,12 @@ def test_virtualenv_no_wheel_flag(
     mocker.patch('importlib.metadata.version', return_value=version)
     cli_run = mocker.patch('virtualenv.cli_run')
     cli_run.return_value = SimpleNamespace(
-        creator=SimpleNamespace(exe=Path('/fake/python'), script_dir=Path('/fake/scripts'), purelib=Path('/fake/purelib'))
+        creator=SimpleNamespace(
+            exe=Path('/fake/python'),
+            script_dir=Path('/fake/scripts'),
+            purelib=Path('/fake/purelib'),
+            platlib=Path('/fake/platlib'),
+        )
     )
 
     backend = build.env._PipBackend()
@@ -533,6 +572,7 @@ def test_virtualenv_no_wheel_flag(
 
     call_args = typing.cast(list[str], cli_run.call_args.args[0])
     assert ('--no-wheel' in call_args) is has_no_wheel
+    assert backend.platlib == str(Path('/fake/platlib'))
 
 
 def test_install_dependencies_with_outer_pip(
@@ -583,14 +623,16 @@ def test_find_executable_posix_local_scheme(
         return_value={
             'scripts': '/fake/bin',
             'purelib': '/fake/lib',
+            'platlib': '/fake/lib64',
         },
     )
     mocker.patch('os.path.exists', return_value=True)
 
-    _exe, scripts, _purelib = build.env._find_executable_and_scripts('/fake/venv')
+    _exe, scripts, _purelib, platlib = build.env._find_executable_and_scripts('/fake/venv')
 
     get_paths.assert_called_once_with(scheme='posix_prefix', vars=mocker.ANY)
     assert scripts == '/fake/bin'
+    assert platlib == '/fake/lib64'
 
 
 def test_find_executable_fallback_scheme(
@@ -602,14 +644,16 @@ def test_find_executable_fallback_scheme(
         return_value={
             'scripts': '/fake/bin',
             'purelib': '/fake/lib',
+            'platlib': '/fake/lib64',
         },
     )
     mocker.patch('os.path.exists', return_value=True)
 
-    _exe, scripts, _purelib = build.env._find_executable_and_scripts('/fake/venv')
+    _exe, scripts, _purelib, platlib = build.env._find_executable_and_scripts('/fake/venv')
 
     get_paths.assert_called_once_with(vars=mocker.ANY)
     assert scripts == '/fake/bin'
+    assert platlib == '/fake/lib64'
 
 
 def test_has_dependency_missing() -> None:
