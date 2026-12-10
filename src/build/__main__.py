@@ -872,8 +872,9 @@ def _prepare_sdist_archive(archive_path: StrPath, *, extract_dir: StrPath) -> Ge
         yield (
             partial(
                 archive.extractall,
-                # We filtered the member list further up so we don't need to do it again.
-                filter='fully_trusted',
+                # Re-apply data_filter during extraction so symlinks created by
+                # earlier members are checked against the live filesystem state.
+                filter='data',
                 members=safe_members,
             ),
             top_level_dir,

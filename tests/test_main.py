@@ -1257,6 +1257,39 @@ def test_extract_sdist_preserves_parent_component_validation(
     assert not (extract_dir / 'PKG-INFO').exists()
 
 
+def test_extract_sdist_rejects_symlink_chain_escape(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / 'outside' / 'target.txt'
+    target.parent.mkdir()
+    target.write_bytes(b'original\n')
+    archive = tmp_path / 'demo-1.0.0.tar.gz'
+
+    with tarfile.open(archive, 'w:gz') as tar:
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0.0\n'
+        info = tarfile.TarInfo(name='demo-1.0.0/PKG-INFO')
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+
+        self_link = tarfile.TarInfo(name='demo-1.0.0/self')
+        self_link.type = tarfile.SYMTYPE
+        self_link.linkname = '.'
+        tar.addfile(self_link)
+
+        escape_link = tarfile.TarInfo(name='demo-1.0.0/' + 'self/' * 30 + 'fsroot')
+        escape_link.type = tarfile.SYMTYPE
+        escape_link.linkname = '/'.join(['..'] * 31)
+        tar.addfile(escape_link)
+
+        payload = b'written by archive\n'
+        evil = tarfile.TarInfo(name='demo-1.0.0/fsroot' + str(target))
+        evil.size = len(payload)
+        tar.addfile(evil, io.BytesIO(payload))
+
+    extract_dir = tmp_path / 'extract'
+    with pytest.raises(tarfile.TarError), build.__main__._extract_sdist(str(archive), extract_dir=str(extract_dir)):
+        raise AssertionError
+    assert target.read_bytes() == b'original\n'
+
+
 def test_extract_sdist_fixed_dir_is_deterministic_and_kept(sdist: pathlib.Path, tmp_path: pathlib.Path) -> None:
     extract_dir = tmp_path / 'extract'
     with build.__main__._extract_sdist(str(sdist), extract_dir=str(extract_dir)) as extracted:
