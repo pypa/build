@@ -482,9 +482,13 @@ def _print_metadata(raw_metadata: bytes) -> None:
     import packaging.metadata
 
     valid_metadata, _ = packaging.metadata.parse_email(raw_metadata)
-    print(  # noqa: T201
-        json.dumps(valid_metadata, ensure_ascii=False, indent=2),
-    )
+    output = json.dumps(valid_metadata, ensure_ascii=False, indent=2)
+    if encoding := sys.stdout.encoding:
+        try:
+            output.encode(encoding)
+        except UnicodeEncodeError:
+            output = json.dumps(valid_metadata, indent=2)
+    print(output)  # noqa: T201
 
 
 def main_parser() -> argparse.ArgumentParser:

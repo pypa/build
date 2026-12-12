@@ -1703,6 +1703,25 @@ def test_metadata_read_from_wheel(wheel: pathlib.Path, capsys: pytest.CaptureFix
     assert metadata['version'] == '1.0.0'
 
 
+@pytest.mark.parametrize('output_errors', ['strict', 'backslashreplace'])
+def test_metadata_unicode_with_ascii_stdout(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, output_errors: str
+) -> None:
+    wheel_path = tmp_path / 'demo-1.0.0-py3-none-any.whl'
+    summary = 'Démonstration 🐍'
+    with zipfile.ZipFile(wheel_path, 'w') as archive:
+        archive.writestr(
+            'demo-1.0.0.dist-info/METADATA', f'Metadata-Version: 2.1\nName: demo\nVersion: 1.0.0\nSummary: {summary}\n'
+        )
+
+    with io.TextIOWrapper(io.BytesIO(), encoding='ascii', errors=output_errors) as stdout:
+        with monkeypatch.context() as scoped:
+            scoped.setattr(sys, 'stdout', stdout)
+            build.__main__.main([str(wheel_path), '--metadata'])
+        stdout.seek(0)
+        assert json.loads(stdout.read())['summary'] == summary
+
+
 def test_wheel_input_requires_metadata(wheel: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         build.__main__.main([str(wheel)])
