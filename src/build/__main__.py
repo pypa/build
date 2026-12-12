@@ -764,9 +764,15 @@ class _BuildReport(TypedDict):
 
 
 def _write_report(path: StrPath, outdir: StrPath, artifacts: Sequence[str]) -> None:
+    artifact_paths = [os.path.abspath(os.path.join(outdir, name)) for name in artifacts]
+    report_path = os.path.normcase(os.path.realpath(path))
+    if any(report_path == os.path.normcase(os.path.realpath(artifact)) for artifact in artifact_paths):
+        msg = f'--report path {path!r} would overwrite a built artifact'
+        raise BuildException(msg)
+
     report: _BuildReport = {
         'version': '1.0',
-        'artifacts': [_describe_artifact(os.path.abspath(os.path.join(outdir, name)), name) for name in artifacts],
+        'artifacts': [_describe_artifact(artifact, name) for artifact, name in zip(artifact_paths, artifacts, strict=True)],
     }
     data = json.dumps(report, indent=2) + '\n'
 
