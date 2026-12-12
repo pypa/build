@@ -869,6 +869,17 @@ def _prepare_sdist_archive(archive_path: StrPath, *, extract_dir: StrPath) -> Ge
             )
             raise BuildException(msg)
 
+        # ``data_filter`` resolves a member's name lexically, so a member can still be
+        # extracted through a symlink created by an earlier member and land outside
+        # ``extract_dir``. Refuse anything that lives below a symlink instead.
+        symlink_names = {PurePosixPath(member.name).as_posix() for member in safe_members if member.issym()}
+        for member in safe_members:
+            parts = PurePosixPath(member.name).as_posix().split('/')
+            for index in range(1, len(parts)):
+                if (parent := '/'.join(parts[:index])) in symlink_names:
+                    msg = f'source distribution {archive_path} contains {member.name!r}, which is below the symlink {parent!r}'
+                    raise BuildException(msg)
+
         yield (
             partial(
                 archive.extractall,

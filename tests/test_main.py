@@ -1174,6 +1174,40 @@ def test_prepare_sdist_archive_rejects(
         build.__main__._prepare_sdist_archive(archive, extract_dir=tmp_path).__enter__()
 
 
+def test_prepare_sdist_archive_rejects_a_member_below_a_symlink(tmp_path: pathlib.Path) -> None:
+    # A symlink member can point an earlier member outside ``extract_dir`` once it is
+    # resolved against the filesystem, which the lexical check does not see (#1265).
+    archive = tmp_path / 'demo-1.0.0.tar.gz'
+    escaped = tmp_path / 'escaped.txt'
+    depth = 30
+    below_symlink = 'demo-1.0.0/' + 'self/' * depth + 'fsroot'
+
+    def add(tar: tarfile.TarFile, name: str, data: bytes | None = None, linkname: str | None = None) -> None:
+        info = tarfile.TarInfo(name)
+        if linkname is None:
+            assert data is not None
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        else:
+            info.type = tarfile.SYMTYPE
+            info.linkname = linkname
+            tar.addfile(info)
+
+    with tarfile.open(archive, 'w:gz') as tar:
+        add(tar, 'demo-1.0.0/PKG-INFO', b'Metadata-Version: 2.2\nName: demo\nVersion: 1.0.0\n')
+        add(tar, 'demo-1.0.0/self', linkname='.')
+        add(tar, below_symlink, linkname='../' * (depth + 1))
+        add(tar, f'{below_symlink}{escaped}', b'written outside the extraction directory\n')
+
+    extract_dir = tmp_path / 'extract'
+    extract_dir.mkdir()
+
+    with pytest.raises(build.BuildException, match='which is below the symlink'):
+        with build.__main__._prepare_sdist_archive(str(archive), extract_dir=extract_dir):
+            pass
+    assert not escaped.exists()
+
+
 def test_extract_sdist_yields_top_level(sdist: pathlib.Path) -> None:
     with build.__main__._extract_sdist(str(sdist)) as extracted:
         assert os.path.isdir(extracted)
