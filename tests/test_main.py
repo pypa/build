@@ -1625,6 +1625,27 @@ def test_report_requires_path(capsys: pytest.CaptureFixture[str]) -> None:
     assert '--report: expected one argument' in capsys.readouterr().err
 
 
+def test_report_cannot_overwrite_built_artifact(
+    mocker: pytest_mock.MockerFixture,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    built_dist: tuple[pathlib.Path, list[str]],
+) -> None:
+    outdir, names = built_dist
+    mocker.patch('build.__main__.build_package_via_sdist', autospec=True, return_value=names)
+    monkeypatch.chdir(tmp_path)
+    wheel = outdir / names[-1]
+    wheel_before = wheel.read_bytes()
+
+    with pytest.raises(SystemExit) as exc_info:
+        build.__main__.main(['.', '-o', str(outdir), '--report', str(pathlib.Path('dist') / wheel.name)])
+
+    assert exc_info.value.code == 1
+    assert 'would overwrite a built artifact' in capsys.readouterr().err
+    assert wheel.read_bytes() == wheel_before
+
+
 def test_write_report_is_atomic(tmp_path: pathlib.Path, built_dist: tuple[pathlib.Path, list[str]]) -> None:
     outdir, names = built_dist
     report = tmp_path / 'report.json'
