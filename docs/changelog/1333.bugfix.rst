@@ -1,0 +1,1 @@
+Validate archive links and reapply the ``data`` tarfile filter during sdist extraction - by :user:`omimibot` (:issue:`1265`)
