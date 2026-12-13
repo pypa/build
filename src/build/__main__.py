@@ -23,6 +23,7 @@ __lazy_modules__ = {
     'tempfile',
     'textwrap',
     'traceback',
+    'unicodedata',
     'warnings',
     'zipfile',
 }
@@ -40,11 +41,12 @@ import sys
 import tempfile
 import textwrap
 import traceback
+import unicodedata
 import warnings
 import zipfile
 
 from functools import partial
-from pathlib import PurePosixPath
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import NoReturn, TextIO, TypedDict
 
 import pyproject_hooks
@@ -275,7 +277,7 @@ def _build(
 def _handle_build_error(*, env_dir: str | None, sdist_extract_dir: StrPath | None, isolation: bool) -> Generator[None]:
     try:
         yield
-    except (BuildException, FailedProcessError) as e:
+    except (BuildException, FailedProcessError, tarfile.FilterError) as e:
         _error(str(e))
     except BuildBackendException as e:
         hint = _build_failure_hint(env_dir, sdist_extract_dir, isolation=isolation)
@@ -836,6 +838,71 @@ def _select_build(
     return partial(build_package_via_sdist, distributions=['wheel'], sdist_extract_dir=args.sdist_extract_dir)
 
 
+def _validate_sdist_links(normalized_members: Sequence[tuple[str, tarfile.TarInfo]]) -> None:
+    """Check the entire archive before any link can affect extraction."""
+    _check_sdist_paths(normalized_members, split_backslashes=True)
+    # On POSIX, backslashes are literal and can give a link fewer parents than it appears to have.
+    if os.sep == '/' and any('\\' in name or '\\' in member.linkname for name, member in normalized_members):
+        _check_sdist_paths(normalized_members, split_backslashes=False)
+
+
+def _check_sdist_paths(normalized_members: Sequence[tuple[str, tarfile.TarInfo]], *, split_backslashes: bool) -> None:
+    # normcase is a no-op on macOS, where APFS/HFS+ are usually case- and normalization-insensitive.
+    normalize = (lambda part: unicodedata.normalize('NFD', part).casefold()) if sys.platform == 'darwin' else os.path.normcase
+
+    def parts(path: str) -> tuple[str, ...]:
+        if split_backslashes:
+            path = path.replace('\\', '/')
+        return tuple(normalize(part) for part in PurePosixPath(path).parts)
+
+    paths = [(parts(name), member) for name, member in normalized_members]
+    links = {path for path, member in paths if member.issym() or member.islnk()}
+    link_depths = {len(path) for path in links}
+    seen: set[tuple[str, ...]] = set()
+    regular_files: set[tuple[str, ...]] = set()
+
+    for path, member in paths:
+        if '..' in path or ('..' in member.name and '..' in parts(member.name)):
+            msg = f'{member.name!r} contains a parent directory component'
+            raise tarfile.FilterError(msg)
+        if path in links and path in seen:
+            msg = f'{member.name!r} conflicts with a link in the archive'
+            raise tarfile.FilterError(msg)
+        if any(path[:i] in links for i in link_depths if i < len(path)):
+            msg = f'{member.name!r} would be extracted through a link'
+            raise tarfile.FilterError(msg)
+        seen.add(path)
+
+        if member.isfile():
+            regular_files.add(path)
+        elif member.islnk() and parts(member.linkname) not in regular_files:
+            msg = f'{member.name!r} does not link to an earlier regular file: {member.linkname!r}'
+            raise tarfile.FilterError(msg)
+        elif member.issym():
+            _validate_sdist_symlink(member, path, parts(member.linkname), links)
+
+
+def _validate_sdist_symlink(
+    member: tarfile.TarInfo, path: tuple[str, ...], target: tuple[str, ...], links: set[tuple[str, ...]]
+) -> None:
+    if not member.linkname:
+        msg = f'{member.name!r} has an empty symlink target'
+        raise tarfile.FilterError(msg)
+    if PureWindowsPath(member.linkname).anchor:
+        raise tarfile.AbsoluteLinkError(member)
+
+    # A link in the target can change the meaning of a subsequent '..'.
+    parent = list(path[:-1])
+    for part in target:
+        if part == '..':
+            if not parent or tuple(parent) in links:
+                msg = f'{member.name!r} has an unsafe symlink target: {member.linkname!r}'
+                raise tarfile.FilterError(msg)
+            parent.pop()
+        else:
+            parent.append(part)
+
+
 @contextlib.contextmanager
 def _prepare_sdist_archive(archive_path: StrPath, *, extract_dir: StrPath) -> Generator[tuple[Callable[[StrPath], None], str]]:
 
@@ -849,10 +916,16 @@ def _prepare_sdist_archive(archive_path: StrPath, *, extract_dir: StrPath) -> Ge
     extract_dir = os.fspath(extract_dir)
 
     with tarfile.open(archive_path) as archive:
-        safe_members = [tarfile.data_filter(m, extract_dir) for m in archive.getmembers()]
+        members = archive.getmembers()
+        safe_members = [tarfile.data_filter(m, extract_dir) for m in members]
 
         # Remove redundant dots for validation only; do not collapse '..' across symlinks.
-        normalized_members = [(PurePosixPath(m.name).as_posix(), m) for m in safe_members]
+        # Keep original link targets, which some versions of data_filter normalize.
+        # Convert native separators introduced by data_filter's normpath on Windows back to '/'.
+        normalized_members = [
+            (PurePosixPath(safe.name.replace(os.sep, '/') if os.sep != '/' else safe.name).as_posix(), member)
+            for safe, member in zip(safe_members, members, strict=True)
+        ]
         top_level_dirs = {name.split('/', 1)[0] for name, _ in normalized_members if name != '.'}
         try:
             (top_level_dir,) = top_level_dirs
@@ -869,15 +942,8 @@ def _prepare_sdist_archive(archive_path: StrPath, *, extract_dir: StrPath) -> Ge
             )
             raise BuildException(msg)
 
-        yield (
-            partial(
-                archive.extractall,
-                # We filtered the member list further up so we don't need to do it again.
-                filter='fully_trusted',
-                members=safe_members,
-            ),
-            top_level_dir,
-        )
+        _validate_sdist_links(normalized_members)
+        yield partial(archive.extractall, filter='data', members=members), top_level_dir
 
 
 @contextlib.contextmanager
