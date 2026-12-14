@@ -1309,8 +1309,8 @@ def test_validate_sdist_links_respects_platform_case(tmp_path: pathlib.Path, mon
         assert top_level == 'demo-1.0'
 
 
-@pytest.mark.skipif(os.sep != '/', reason='backslash is a path separator')
-def test_validate_sdist_links_counts_literal_backslashes() -> None:  # pragma: win32 no cover
+def test_validate_sdist_links_counts_literal_backslashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, 'sep', '/')
     member = _sdist_link(r'sub\link', '../..')
     with pytest.raises(tarfile.FilterError):
         build.__main__._validate_sdist_links([(member.name, member)])
@@ -1324,12 +1324,21 @@ def test_validate_sdist_links_rejects_hardlink_to_directory() -> None:
         build.__main__._validate_sdist_links([(directory.name, directory), (link.name, link)])
 
 
-def test_extract_sdist_accepts_leaf_symlinks(tmp_path: pathlib.Path) -> None:
-    try:
-        (tmp_path / 'probe').symlink_to(tmp_path, target_is_directory=True)
-    except OSError:  # pragma: no cover
-        pytest.skip('symlinks unavailable')
+def test_prepare_sdist_archive_accepts_leaf_symlinks(tmp_path: pathlib.Path) -> None:
+    archive = _write_link_sdist(
+        tmp_path,
+        'docs/README.rst',
+        _sdist_link('README.rst', 'docs/README.rst'),
+        _sdist_link('sub/README.rst', '../README.rst'),
+        _sdist_link('link', 'docs'),
+        'link2/file.txt',
+    )
+    with build.__main__._prepare_sdist_archive(archive, extract_dir=tmp_path) as (_, top_level):
+        assert top_level == 'demo-1.0'
 
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='tarfile symlink extraction varies on Windows')
+def test_extract_sdist_accepts_leaf_symlinks(tmp_path: pathlib.Path) -> None:  # pragma: win32 no cover
     archive = _write_link_sdist(
         tmp_path,
         'docs/README.rst',
