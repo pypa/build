@@ -1230,7 +1230,7 @@ def _write_link_sdist(tmp_path: pathlib.Path, *members: str | tarfile.TarInfo) -
     return archive
 
 
-@pytest.mark.parametrize('repetitions', [1, 300])
+@pytest.mark.parametrize('repetitions', [1, 12])
 def test_extract_sdist_rejects_symlink_chain_before_cleanup(tmp_path: pathlib.Path, repetitions: int) -> None:
     # GH-1265: each traversal of self leaves us at demo-1.0, so fsroot points outside extract.
     archive = _write_link_sdist(
@@ -1248,6 +1248,13 @@ def test_extract_sdist_rejects_symlink_chain_before_cleanup(tmp_path: pathlib.Pa
 
     assert outside.read_text(encoding='utf-8') == 'untouched'
     assert keep.read_text(encoding='utf-8') == 'keep'
+
+
+def test_validate_sdist_links_rejects_long_symlink_chain() -> None:
+    self_link = _sdist_link('self', '.')
+    fsroot = _sdist_link('self/' * 300 + 'fsroot', '/'.join(['..'] * 301))
+    with pytest.raises(tarfile.FilterError):
+        build.__main__._validate_sdist_links([(self_link.name, self_link), (fsroot.name, fsroot)])
 
 
 @pytest.mark.parametrize(
