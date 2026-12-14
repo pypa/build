@@ -1237,17 +1237,17 @@ def test_extract_sdist_rejects_symlink_chain_before_cleanup(tmp_path: pathlib.Pa
         tmp_path, _sdist_link('self', '.'), _sdist_link('self/' * repetitions + 'fsroot', '../..'), 'fsroot/outside.txt'
     )
     outside = tmp_path / 'outside.txt'
-    outside.write_text('untouched')
+    outside.write_text('untouched', encoding='utf-8')
     extract_dir = tmp_path / 'extract'
     keep = extract_dir / 'demo-1.0' / 'keep.txt'
     keep.parent.mkdir(parents=True)
-    keep.write_text('keep')
+    keep.write_text('keep', encoding='utf-8')
 
     with pytest.raises(tarfile.FilterError), build.__main__._extract_sdist(archive, extract_dir=extract_dir):
         raise AssertionError
 
-    assert outside.read_text() == 'untouched'
-    assert keep.read_text() == 'keep'
+    assert outside.read_text(encoding='utf-8') == 'untouched'
+    assert keep.read_text(encoding='utf-8') == 'keep'
 
 
 @pytest.mark.parametrize(
