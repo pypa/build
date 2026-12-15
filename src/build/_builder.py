@@ -7,7 +7,6 @@ __lazy_modules__ = {
     'build',
     'build._exceptions',
     'build._util',
-    'copy',
     'difflib',
     'subprocess',
     'tomllib',
@@ -16,7 +15,6 @@ __lazy_modules__ = {
 }
 
 import contextlib
-import copy
 import difflib
 import os
 import subprocess
@@ -267,7 +265,13 @@ class ProjectBuilder:
 
         The returned table is a copy, so modifying it does not change the builder.
         """
-        return copy.deepcopy(self._build_system)
+        result: BuildSystemTable = {
+            'requires': list(self._build_system['requires']),
+            'build-backend': self._build_system['build-backend'],
+        }
+        if backend_path := self._build_system.get('backend-path'):
+            result['backend-path'] = list(backend_path)
+        return result
 
     def get_requires_for_build(
         self,
