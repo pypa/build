@@ -85,6 +85,7 @@ autoclass_content = 'both'
 
 nitpick_ignore = [
     ('py:data', 'typing.Union'),
+    ('py:class', 'build._builder.BuildSystemTable'),
 ]
 
 
