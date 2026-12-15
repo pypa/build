@@ -470,7 +470,9 @@ def test_build_system_property_backend_path(mocker: pytest_mock.MockerFixture, p
 
     assert builder.build_system == {'requires': [], 'build-backend': 'build', 'backend-path': ['.']}
 
-    builder.build_system['backend-path'].append('mutated')
+    backend_path = builder.build_system.get('backend-path')
+    assert backend_path is not None
+    backend_path.append('mutated')
 
     assert builder.build_system == {'requires': [], 'build-backend': 'build', 'backend-path': ['.']}
     assert builder._build_system == {'requires': [], 'build-backend': 'build', 'backend-path': ['.']}
