@@ -238,9 +238,42 @@ def test_build_isolated(mocker: pytest_mock.MockerFixture, package_test_flit: st
     install.assert_any_call({'flit_core >=2,<4'}, constraints_txt_path=None)
 
     required_cmd.assert_called_with('sdist', None)
-    install.assert_any_call({'dep1', 'dep2'}, constraints_txt_path=None)
+    install.assert_any_call({'flit_core >=2,<4', 'dep1', 'dep2'}, constraints_txt_path=None)
 
     build_cmd.assert_called_with('sdist', '.', None)
+
+
+@pytest.mark.parametrize('transitive', [False, True])
+def test_isolated_build_rejects_conflicting_hook_requirements(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, transitive: bool
+) -> None:
+    for name, version, requires in (
+        ('demo', '1.0', ''),
+        ('demo', '2.0', ''),
+        ('extra', '1.0', 'Requires-Dist: demo>=2\n'),
+    ):
+        dist_info = f'{name}-{version}.dist-info'
+        with zipfile.ZipFile(tmp_path / f'{name}-{version}-py3-none-any.whl', 'w') as archive:
+            archive.writestr(f'{dist_info}/METADATA', f'Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{requires}')
+            archive.writestr(f'{dist_info}/WHEEL', 'Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
+            archive.writestr(f'{dist_info}/RECORD', '')
+    project = tmp_path / 'project'
+    project.mkdir()
+    project.joinpath('pyproject.toml').write_text(
+        '[build-system]\nrequires = ["demo<2"]\nbuild-backend = "backend"\nbackend-path = ["."]\n', encoding='utf-8'
+    )
+    requirement = 'extra' if transitive else 'demo>=2'
+    project.joinpath('backend.py').write_text(
+        f'def get_requires_for_build_wheel(config_settings=None):\n    return [{requirement!r}]\n', encoding='utf-8'
+    )
+    monkeypatch.setenv('PIP_NO_INDEX', '1')
+    monkeypatch.setenv('PIP_FIND_LINKS', str(tmp_path))
+
+    with (
+        pytest.raises(subprocess.CalledProcessError),
+        build.__main__._bootstrap_build_env(True, project, 'wheel', None, False, None, 'pip'),
+    ):
+        pass
 
 
 def test_build_no_isolation_check_deps_empty(mocker: pytest_mock.MockerFixture, package_test_flit: str) -> None:
@@ -320,7 +353,7 @@ def test_build_package_via_sdist_passes_config_settings_to_build(mocker: pytest_
             ),
             unittest.mock.call(
                 False,
-                mocker.ANY,
+                unittest.mock.ANY,
                 'dist',
                 'wheel',
                 config_settings,
@@ -351,7 +384,7 @@ def test_build_no_isolation_check_deps_version_mismatch(mocker: pytest_mock.Mock
     error = mocker.patch('build.__main__._error')
     mocker.patch('build.ProjectBuilder.build', return_value='something')
     mocker.patch('build.ProjectBuilder.check_dependencies', return_value=[('bar>=2.0',)])
-    mocker.patch('importlib.metadata.distribution', return_value=mocker.MagicMock(version='1.0.0'))
+    mocker.patch('importlib.metadata.distribution', return_value=unittest.mock.MagicMock(version='1.0.0'))
 
     build.__main__.build_package(package_test_flit, '.', ['sdist'], isolation=False)
 
@@ -859,8 +892,8 @@ def test_metadata_config_settings(
 
 def test_setup_cli_windows_colorama_available(mocker: pytest_mock.MockerFixture) -> None:
     mocker.patch('platform.system', return_value='Windows')
-    init = mocker.Mock()
-    colorama = mocker.MagicMock(init=init)
+    init = unittest.mock.Mock()
+    colorama = unittest.mock.MagicMock(init=init)
     mocker.patch.dict('sys.modules', {'colorama': colorama})
     build.__main__._setup_cli(verbosity=0)
     init.assert_called_once()
@@ -982,7 +1015,7 @@ def test_bootstrap_build_env_logs_versions(mocker: pytest_mock.MockerFixture) ->
         assert result is builder
 
     env.install.assert_any_call({'setuptools'}, constraints_txt_path=None)
-    env.install.assert_any_call({'wheel'}, constraints_txt_path=None)
+    env.install.assert_any_call({'setuptools', 'wheel'}, constraints_txt_path=None)
     log_versions.assert_called_once_with(env, {'setuptools', 'wheel'})
 
 
@@ -1045,7 +1078,7 @@ def test_build_metadata_runner_without_extra_environ(
 
     assert captured_runners
     captured_runners[0](['echo', 'test'])
-    ctx_run.assert_called_once_with(['echo', 'test'], None, mocker.ANY)
+    ctx_run.assert_called_once_with(['echo', 'test'], None, unittest.mock.ANY)
 
 
 class WriteSdist(Protocol):
