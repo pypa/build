@@ -269,11 +269,8 @@ def test_isolated_build_rejects_conflicting_hook_requirements(
     monkeypatch.setenv('PIP_NO_INDEX', '1')
     monkeypatch.setenv('PIP_FIND_LINKS', str(tmp_path))
 
-    with (
-        pytest.raises(subprocess.CalledProcessError),
-        build.__main__._bootstrap_build_env(True, project, 'wheel', None, False, None, 'pip'),
-    ):
-        pass
+    with contextlib.ExitStack() as stack, pytest.raises(subprocess.CalledProcessError):
+        stack.enter_context(build.__main__._bootstrap_build_env(True, project, 'wheel', None, False, None, 'pip'))
 
 
 def test_build_no_isolation_check_deps_empty(mocker: pytest_mock.MockerFixture, package_test_flit: str) -> None:
