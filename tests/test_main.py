@@ -1209,6 +1209,197 @@ def test_extract_sdist_rejects_path_traversal(tmp_path: pathlib.Path) -> None:
     assert not (tmp_path / 'evil.txt').exists()
 
 
+def _sdist_link(name: str, target: str, *, hard: bool = False) -> tarfile.TarInfo:
+    member = tarfile.TarInfo(f'demo-1.0/{name}')
+    member.type = tarfile.LNKTYPE if hard else tarfile.SYMTYPE
+    member.linkname = target
+    return member
+
+
+def _write_link_sdist(tmp_path: pathlib.Path, *members: str | tarfile.TarInfo) -> pathlib.Path:
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        for member in ('PKG-INFO', *members):
+            if isinstance(member, str):
+                info = tarfile.TarInfo(f'demo-1.0/{member}')
+                data = b'archive contents'
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            else:
+                tar.addfile(member)
+    return archive
+
+
+@pytest.mark.parametrize('repetitions', [1, 12])
+def test_extract_sdist_rejects_symlink_chain_before_cleanup(tmp_path: pathlib.Path, repetitions: int) -> None:
+    # GH-1265: each traversal of self leaves us at demo-1.0, so fsroot points outside extract.
+    archive = _write_link_sdist(
+        tmp_path, _sdist_link('self', '.'), _sdist_link('self/' * repetitions + 'fsroot', '../..'), 'fsroot/outside.txt'
+    )
+    outside = tmp_path / 'outside.txt'
+    outside.write_text('untouched', encoding='utf-8')
+    extract_dir = tmp_path / 'extract'
+    keep = extract_dir / 'demo-1.0' / 'keep.txt'
+    keep.parent.mkdir(parents=True)
+    keep.write_text('keep', encoding='utf-8')
+
+    with pytest.raises(tarfile.FilterError), build.__main__._extract_sdist(archive, extract_dir=extract_dir):
+        raise AssertionError
+
+    assert outside.read_text(encoding='utf-8') == 'untouched'
+    assert keep.read_text(encoding='utf-8') == 'keep'
+
+
+def test_validate_sdist_links_rejects_long_symlink_chain() -> None:
+    self_link = _sdist_link('self', '.')
+    fsroot = _sdist_link('self/' * 300 + 'fsroot', '/'.join(['..'] * 301))
+    with pytest.raises(tarfile.FilterError):
+        build.__main__._validate_sdist_links([(self_link.name, self_link), (fsroot.name, fsroot)])
+
+
+@pytest.mark.parametrize(
+    'members',
+    [
+        pytest.param((_sdist_link('link', '.'), 'link/file'), id='parent'),
+        pytest.param((_sdist_link('sub/link', '..'), 'sub/link/dir/file'), id='ancestor'),
+        pytest.param(('link/file', _sdist_link('link', '.')), id='reverse-order'),
+        pytest.param((_sdist_link('a', 'b'), _sdist_link('b', '.'), 'a/file'), id='multiple-links'),
+        pytest.param((_sdist_link('./link/', '.'), './/link/./file'), id='aliases'),
+        pytest.param((_sdist_link('link', '.'), r'link\file'), id='backslash'),
+        pytest.param(('link', _sdist_link('./link/', '.')), id='file-then-link'),
+        pytest.param((_sdist_link('link', '.'), './link'), id='link-then-file'),
+        pytest.param((_sdist_link('link', '.'), _sdist_link('link', 'other')), id='duplicate-link'),
+        pytest.param(('sub/../file',), id='parent-component'),
+        pytest.param((_sdist_link('link', r'..\..\outside'),), id='escaping-target'),
+        pytest.param((_sdist_link('self', '.'), _sdist_link('link', 'self/../..')), id='target-through-link'),
+        pytest.param((_sdist_link('link', '../demo-1.0/PKG-INFO', hard=True),), id='escaping-hardlink'),
+        pytest.param((_sdist_link('a', '.'), _sdist_link('b', 'demo-1.0/a', hard=True)), id='hardlink-to-symlink'),
+        pytest.param((_sdist_link('link', 'demo-1.0/missing', hard=True),), id='missing-hardlink-target'),
+        pytest.param((_sdist_link('link', 'demo-1.0/later', hard=True), 'later'), id='forward-hardlink'),
+        pytest.param((_sdist_link('link', 'demo-1.0/PKG-INFO', hard=True), 'link/file'), id='hardlink-parent'),
+        pytest.param(('link', _sdist_link('link', 'demo-1.0/PKG-INFO', hard=True)), id='hardlink-conflict'),
+        pytest.param((_sdist_link('link', ''),), id='empty-symlink-target'),
+    ],
+)
+def test_extract_sdist_rejects_unsafe_links(tmp_path: pathlib.Path, members: tuple[str | tarfile.TarInfo, ...]) -> None:
+    archive = _write_link_sdist(tmp_path, *members)
+    with pytest.raises(tarfile.FilterError), build.__main__._extract_sdist(archive):
+        raise AssertionError
+
+
+@pytest.mark.parametrize('target', ['../..', '/outside', 'C:outside', r'C:\outside'])
+def test_validate_sdist_links_rejects_unsafe_target(target: str) -> None:
+    member = _sdist_link('link', target)
+    with pytest.raises(tarfile.FilterError):
+        build.__main__._validate_sdist_links([(member.name, member)])
+
+
+def test_validate_sdist_links_respects_platform_case(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    archive = _write_link_sdist(tmp_path, _sdist_link('Link', '.'), 'link/file')
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    with pytest.raises(tarfile.FilterError), build.__main__._prepare_sdist_archive(archive, extract_dir=tmp_path):
+        raise AssertionError
+
+    def identity(path: str) -> str:
+        return path
+
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr(os.path, 'normcase', identity)
+    with build.__main__._prepare_sdist_archive(archive, extract_dir=tmp_path) as (_, top_level):
+        assert top_level == 'demo-1.0'
+
+
+def test_validate_sdist_links_counts_literal_backslashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, 'sep', '/')
+    member = _sdist_link(r'sub\link', '../..')
+    with pytest.raises(tarfile.FilterError):
+        build.__main__._validate_sdist_links([(member.name, member)])
+
+
+def test_validate_sdist_links_rejects_hardlink_to_directory() -> None:
+    directory = tarfile.TarInfo('demo-1.0/docs')
+    directory.type = tarfile.DIRTYPE
+    link = _sdist_link('link', directory.name, hard=True)
+    with pytest.raises(tarfile.FilterError):
+        build.__main__._validate_sdist_links([(directory.name, directory), (link.name, link)])
+
+
+def test_prepare_sdist_archive_accepts_leaf_symlinks(tmp_path: pathlib.Path) -> None:
+    archive = _write_link_sdist(
+        tmp_path,
+        'docs/README.rst',
+        _sdist_link('README.rst', 'docs/README.rst'),
+        _sdist_link('sub/README.rst', '../README.rst'),
+        _sdist_link('link', 'docs'),
+        'link2/file.txt',
+    )
+    with build.__main__._prepare_sdist_archive(archive, extract_dir=tmp_path) as (_, top_level):
+        assert top_level == 'demo-1.0'
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='tarfile symlink extraction varies on Windows')
+def test_extract_sdist_accepts_leaf_symlinks(tmp_path: pathlib.Path) -> None:  # pragma: win32 no cover
+    archive = _write_link_sdist(
+        tmp_path,
+        'docs/README.rst',
+        _sdist_link('README.rst', 'docs/README.rst'),
+        _sdist_link('sub/README.rst', '../README.rst'),
+        _sdist_link('link', 'docs'),
+        'link2/file.txt',
+    )
+    with build.__main__._extract_sdist(archive) as extracted:
+        root = pathlib.Path(extracted)
+        for name in ('README.rst', 'sub/README.rst', 'link'):
+            assert (root / name).is_symlink()
+        for name in ('README.rst', 'sub/README.rst', 'link/README.rst', 'link2/file.txt'):
+            assert (root / name).read_bytes() == b'archive contents'
+
+
+def test_validate_sdist_links_respects_macos_unicode_equivalence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    link = _sdist_link('caf\u00e9', '.')
+    child = tarfile.TarInfo('demo-1.0/cafe\u0301/file')
+    with pytest.raises(tarfile.FilterError):
+        build.__main__._validate_sdist_links([(link.name, link), (child.name, child)])
+
+
+def test_extract_sdist_accepts_hardlink(tmp_path: pathlib.Path) -> None:
+    archive = _write_link_sdist(tmp_path, 'README.rst', _sdist_link('copy', 'demo-1.0/README.rst', hard=True))
+    with build.__main__._extract_sdist(archive) as extracted:
+        root = pathlib.Path(extracted)
+        assert (root / 'copy').read_bytes() == b'archive contents'
+        probe_src = tmp_path / 'hardlink_src'
+        probe_src.write_bytes(b'x')
+        try:
+            os.link(probe_src, tmp_path / 'hardlink_dst')
+        except OSError:  # pragma: no cover
+            pass
+        else:
+            assert (root / 'copy').samefile(root / 'README.rst')
+
+
+def test_extract_sdist_filters_original_members(sdist: pathlib.Path, mocker: pytest_mock.MockerFixture) -> None:
+    getmembers = mocker.spy(tarfile.TarFile, 'getmembers')
+    extractall = mocker.spy(tarfile.TarFile, 'extractall')
+    with build.__main__._extract_sdist(sdist):
+        getmembers.assert_called_once()
+        extractall.assert_called_once()
+        assert extractall.call_args.kwargs['filter'] == 'data'
+        assert extractall.call_args.kwargs['members'] is getmembers.spy_return
+
+
+def test_cli_unsafe_sdist_link(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    archive = _write_link_sdist(tmp_path, _sdist_link('link', '.'), 'link/file')
+    with pytest.raises(SystemExit) as exc:
+        build.__main__.main([str(archive)])
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert ANSI_STRIP.sub('', captured.err).strip() == "ERROR 'demo-1.0/link/file' would be extracted through a link"
+    assert 'Traceback' not in captured.out
+
+
 def test_extract_sdist_rejects_absolute_symlink(tmp_path: pathlib.Path) -> None:
     archive = tmp_path / 'demo-1.0.0.tar.gz'
     with tarfile.open(archive, 'w:gz') as tar:
