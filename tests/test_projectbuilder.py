@@ -874,10 +874,12 @@ def test_backend_path_invalid_directory(tmp_path: pathlib.Path, setup: Callable[
         build.ProjectBuilder(tmp_path)
 
 
-def test_backend_path_symlink_outside_source_tree(tmp_path: pathlib.Path) -> None:
+def test_backend_path_resolving_outside_source_tree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / 'source'
     source.mkdir()
-    (tmp_path / 'outside').mkdir()
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (source / 'bad').mkdir()
     (source / 'pyproject.toml').write_text(
         textwrap.dedent("""\
             [build-system]
@@ -887,9 +889,11 @@ def test_backend_path_symlink_outside_source_tree(tmp_path: pathlib.Path) -> Non
         """),
         encoding='utf-8',
     )
-    try:
-        (source / 'bad').symlink_to(tmp_path / 'outside', target_is_directory=True)
-    except OSError:
-        pytest.skip('symlinks are not available here')
+    realpath = os.path.realpath
+
+    def fake_realpath(path: str | os.PathLike[str]) -> str:
+        return str(outside) if pathlib.Path(path).name == 'bad' else realpath(path)
+
+    monkeypatch.setattr(os.path, 'realpath', fake_realpath)
     with pytest.raises(build.BuildSystemTableValidationError, match='resolves outside the source tree'):
         build.ProjectBuilder(source)
