@@ -256,6 +256,23 @@ class ProjectBuilder:
         """
         return set(self._build_system['requires'])
 
+    @property
+    def build_system(self) -> BuildSystemTable:
+        """
+        The validated ``[build-system]`` table from the ``pyproject.toml``, or the
+        default table if ``pyproject.toml`` is missing or ``build-system`` is
+        undefined.
+
+        The returned table is a copy, so modifying it does not change the builder.
+        """
+        result: BuildSystemTable = {
+            'requires': list(self._build_system['requires']),
+            'build-backend': self._build_system['build-backend'],
+        }
+        if backend_path := self._build_system.get('backend-path'):
+            result['backend-path'] = list(backend_path)
+        return result
+
     def get_requires_for_build(
         self,
         distribution: Distribution,

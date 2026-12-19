@@ -1,0 +1,2 @@
+Add the ``ProjectBuilder.build_system`` property to expose the validated ``[build-system]`` table - by
+:user:`rdxrahul12` (:issue:`1311`)
