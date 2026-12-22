@@ -192,13 +192,14 @@ class DefaultIsolatedEnv(IsolatedEnv):
         Map the canonical name of each requirement to the version installed in the environment.
 
         Requirements that resolved to nothing installed are omitted. Reads the distribution metadata
-        directly from the environment's ``purelib`` so no subprocess is spawned in the isolated environment.
+        directly from the environment's ``purelib`` and ``platlib`` so no subprocess is spawned in the isolated environment.
 
         :param requirements: PEP 508 requirement specifications to look up; non-PEP 508 entries (such as local
             paths or bare URLs) are skipped since their installed name cannot be derived
         """
         wanted = {name for requirement in requirements if (name := _canonical_requirement_name(requirement)) is not None}
-        distributions = importlib.metadata.distributions(path=[self._env_backend.purelib])
+        search_paths = list(dict.fromkeys((self._env_backend.purelib, self._env_backend.platlib)))
+        distributions = importlib.metadata.distributions(path=search_paths)
         return {
             name: distribution.version
             for distribution in distributions
@@ -249,6 +250,7 @@ class _EnvBackend(typing.Protocol):  # pragma: no cover
     python_executable: str
     scripts_dir: str
     purelib: str
+    platlib: str
 
     def create(self, path: str) -> None: ...
 
@@ -362,6 +364,7 @@ class _PipBackend(_EnvBackend):
             self.python_executable = str(result.creator.exe)
             self.scripts_dir = str(result.creator.script_dir)
             self.purelib = str(result.creator.purelib)
+            self.platlib = str(result.creator.platlib)
 
         else:
             import venv
@@ -374,8 +377,9 @@ class _PipBackend(_EnvBackend):
                 _ctx.log_subprocess_error(exc)
                 raise FailedProcessError(exc, 'Failed to create venv. Maybe try installing virtualenv.') from None
 
-            self.python_executable, self.scripts_dir, purelib = _find_executable_and_scripts(path)
+            self.python_executable, self.scripts_dir, purelib, platlib = _find_executable_and_scripts(path)
             self.purelib = purelib
+            self.platlib = platlib
 
             if with_pip:
                 minimum_pip_version_str = self._get_minimum_pip_version_str()
@@ -471,7 +475,7 @@ class _UvBackend(_EnvBackend):
             self._uv_bin = uv_bin
 
         venv.EnvBuilder(symlinks=_USE_SYMLINKS, with_pip=False).create(self._env_path)
-        self.python_executable, self.scripts_dir, self.purelib = _find_executable_and_scripts(self._env_path)
+        self.python_executable, self.scripts_dir, self.purelib, self.platlib = _find_executable_and_scripts(self._env_path)
 
     def install_dependencies(  # pragma: no cover -- uv tests are skipped on PyPy, covered on CPython
         self,
@@ -495,12 +499,12 @@ class _UvBackend(_EnvBackend):
         return 'venv+uv'
 
 
-def _find_executable_and_scripts(path: str) -> tuple[str, str, str]:
+def _find_executable_and_scripts(path: str) -> tuple[str, str, str, str]:
     """
     Detect the Python executable and script folder of a virtual environment.
 
     :param path: The location of the virtual environment
-    :return: The Python executable, script folder, and purelib folder
+    :return: The Python executable, script folder, purelib folder, and platlib folder
     """
     config_vars = sysconfig.get_config_vars().copy()  # globally cached, copy before altering it
     config_vars['base'] = path
@@ -528,7 +532,7 @@ def _find_executable_and_scripts(path: str) -> tuple[str, str, str]:
         msg = f'Virtual environment creation failed, executable {executable} missing'
         raise RuntimeError(msg)
 
-    return executable, paths['scripts'], paths['purelib']
+    return executable, paths['scripts'], paths['purelib'], paths['platlib']
 
 
 __all__ = [
