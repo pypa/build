@@ -463,6 +463,17 @@ def test_build_system_property_returns_a_copy(mocker: pytest_mock.MockerFixture,
     assert builder._build_system == DEFAULT_BACKEND
 
 
+def test_build_system_property_empty_backend_path(mocker: pytest_mock.MockerFixture, tmp_path: pathlib.Path) -> None:
+    mocker.patch('pyproject_hooks.BuildBackendHookCaller', autospec=True)
+    (tmp_path / 'pyproject.toml').write_text(
+        '[build-system]\nrequires = []\nbuild-backend = "build"\nbackend-path = []\n', encoding='utf-8'
+    )
+
+    builder = build.ProjectBuilder(str(tmp_path))
+
+    assert builder.build_system == {'requires': [], 'build-backend': 'build', 'backend-path': []}
+
+
 def test_build_system_property_backend_path(mocker: pytest_mock.MockerFixture, package_inline: str) -> None:
     mocker.patch('pyproject_hooks.BuildBackendHookCaller', autospec=True)
 

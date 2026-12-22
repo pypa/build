@@ -269,7 +269,8 @@ class ProjectBuilder:
             'requires': list(self._build_system['requires']),
             'build-backend': self._build_system['build-backend'],
         }
-        if backend_path := self._build_system.get('backend-path'):
+        backend_path = self._build_system.get('backend-path')
+        if backend_path is not None:
             result['backend-path'] = list(backend_path)
         return result
 
