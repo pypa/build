@@ -930,6 +930,20 @@ def test_build_failure_hint(env_dir: str | None, sdist_extract_dir: str | None, 
     assert hint.endswith('troubleshooting.html#debug-a-failed-build for help debugging a failed build')
 
 
+def test_build_failure_hint_without_sdist_extraction() -> None:
+    # --sdist-extract-dir is unused when no sdist is extracted (e.g. --sdist
+    # from a directory), so the hint must not point at extracted sources
+    # there, nor suggest passing the option.
+    hint = build.__main__._build_failure_hint('env', None, isolation=True, extracts_sdist=False)
+    assert 'inspect the build environment at env' in hint
+    assert 'extracted sources' not in hint
+    hint = build.__main__._build_failure_hint(None, None, isolation=True, extracts_sdist=False)
+    assert 'pass --env-dir to keep the build environment' in hint
+    assert '--sdist-extract-dir' not in hint
+    hint = build.__main__._build_failure_hint(None, None, isolation=False, extracts_sdist=False)
+    assert '--sdist-extract-dir' not in hint
+
+
 def test_log_unknown_kind(mocker: pytest_mock.MockerFixture) -> None:
     mocker.patch('build.__main__._cprint')
     log = build.__main__._make_logger()
