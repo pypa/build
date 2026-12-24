@@ -1,0 +1,1 @@
+Fix the failure hint pointing at ``--sdist-extract-dir`` when no sdist was extracted - by :user:`Jelly-RayTian`
