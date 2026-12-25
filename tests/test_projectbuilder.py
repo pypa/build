@@ -879,8 +879,10 @@ def test_backend_path_invalid_directory(tmp_path: pathlib.Path, setup: Callable[
 def test_backend_path_symlink_is_checked_after_resolving(tmp_path: pathlib.Path, target: str) -> None:
     source = tmp_path / 'source'
     source.mkdir()
-    (tmp_path / 'outside').mkdir()
-    (source / 'inside').mkdir()
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    inside = source / 'inside'
+    inside.mkdir()
     (source / 'pyproject.toml').write_text(
         textwrap.dedent("""\
             [build-system]
@@ -890,10 +892,10 @@ def test_backend_path_symlink_is_checked_after_resolving(tmp_path: pathlib.Path,
         """),
         encoding='utf-8',
     )
-    (source / 'vendored').symlink_to(tmp_path / target, target_is_directory=True)
+    (source / 'vendored').symlink_to(outside if target == 'outside' else inside, target_is_directory=True)
 
     if target == 'outside':
         with pytest.raises(build.BuildSystemTableValidationError, match='resolves outside the source tree'):
             build.ProjectBuilder(source)
     else:
-        build.ProjectBuilder(source)
+        assert build.ProjectBuilder(source)
