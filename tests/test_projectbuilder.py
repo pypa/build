@@ -899,3 +899,21 @@ def test_backend_path_symlink_is_checked_after_resolving(tmp_path: pathlib.Path,
             build.ProjectBuilder(source)
     else:
         assert build.ProjectBuilder(source)
+
+
+def test_backend_path_outside_the_source_tree(tmp_path: pathlib.Path) -> None:
+    source = tmp_path / 'source'
+    source.mkdir()
+    (tmp_path / 'outside').mkdir()
+    (source / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["../outside"]
+        """),
+        encoding='utf-8',
+    )
+
+    with pytest.raises(build.BuildSystemTableValidationError, match='resolves outside the source tree'):
+        build.ProjectBuilder(source)

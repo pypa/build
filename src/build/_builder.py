@@ -23,6 +23,8 @@ import tomllib
 import warnings
 import zipfile
 
+from pathlib import PurePath
+
 import pyproject_hooks
 
 from . import _ctx, env
@@ -164,11 +166,7 @@ def _validate_backend_path(source_dir: str, backend_paths: Sequence[str]) -> Non
             raise BuildSystemTableValidationError(msg)
         # PEP 517 requires the entry to stay inside the source tree once links are resolved, so a symlink out of it
         # counts as leaving it.
-        try:
-            outside = os.path.commonpath((os.path.realpath(resolved), root)) != root
-        except ValueError:  # another drive on Windows
-            outside = True
-        if outside:
+        if not PurePath(os.path.realpath(resolved)).is_relative_to(root):
             msg = f'`backend-path` entry {path!r} resolves outside the source tree'
             raise BuildSystemTableValidationError(msg)
 
