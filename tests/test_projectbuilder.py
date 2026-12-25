@@ -876,7 +876,9 @@ def test_backend_path_invalid_directory(tmp_path: pathlib.Path, setup: Callable[
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='creating a symbolic link needs a privilege on Windows')
 @pytest.mark.parametrize('target', ['outside', 'inside'], ids=['points-outside', 'points-inside'])
-def test_backend_path_symlink_is_checked_after_resolving(tmp_path: pathlib.Path, target: str) -> None:
+def test_backend_path_symlink_is_checked_after_resolving(  # pragma: win32 no cover
+    tmp_path: pathlib.Path, target: str
+) -> None:
     source = tmp_path / 'source'
     source.mkdir()
     outside = tmp_path / 'outside'
