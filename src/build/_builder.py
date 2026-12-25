@@ -8,6 +8,7 @@ __lazy_modules__ = {
     'build._exceptions',
     'build._util',
     'difflib',
+    'pathlib',
     'subprocess',
     'tomllib',
     'warnings',
