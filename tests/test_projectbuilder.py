@@ -872,3 +872,28 @@ def test_backend_path_invalid_directory(tmp_path: pathlib.Path, setup: Callable[
     setup(tmp_path)
     with pytest.raises(build.BuildSystemTableValidationError, match='does not exist or is not a directory'):
         build.ProjectBuilder(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='creating a symbolic link needs a privilege on Windows')
+@pytest.mark.parametrize('target', ['outside', 'inside'], ids=['points-outside', 'points-inside'])
+def test_backend_path_symlink_is_checked_after_resolving(tmp_path: pathlib.Path, target: str) -> None:
+    source = tmp_path / 'source'
+    source.mkdir()
+    (tmp_path / 'outside').mkdir()
+    (source / 'inside').mkdir()
+    (source / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["vendored"]
+        """),
+        encoding='utf-8',
+    )
+    (source / 'vendored').symlink_to(tmp_path / target, target_is_directory=True)
+
+    if target == 'outside':
+        with pytest.raises(build.BuildSystemTableValidationError, match='resolves outside the source tree'):
+            build.ProjectBuilder(source)
+    else:
+        build.ProjectBuilder(source)

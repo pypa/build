@@ -156,10 +156,20 @@ def _parse_build_system_table(pyproject_toml: Mapping[str, TOMLValue]) -> BuildS
 
 
 def _validate_backend_path(source_dir: str, backend_paths: Sequence[str]) -> None:
+    root = os.path.realpath(source_dir)
     for path in backend_paths:
         resolved = os.path.join(source_dir, path)
         if not os.path.isdir(resolved):
             msg = f'`backend-path` entry {path!r} does not exist or is not a directory'
+            raise BuildSystemTableValidationError(msg)
+        # PEP 517 requires the entry to stay inside the source tree once links are resolved, so a symlink out of it
+        # counts as leaving it.
+        try:
+            outside = os.path.commonpath((os.path.realpath(resolved), root)) != root
+        except ValueError:  # another drive on Windows
+            outside = True
+        if outside:
+            msg = f'`backend-path` entry {path!r} resolves outside the source tree'
             raise BuildSystemTableValidationError(msg)
 
 
