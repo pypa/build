@@ -1,0 +1,1 @@
+Reject sdist members under symlinked paths and re-check extraction filters per member, preventing symlink-chain writes outside the extraction directory - by :user:`qianeric-backup`
