@@ -869,11 +869,21 @@ def _prepare_sdist_archive(archive_path: StrPath, *, extract_dir: StrPath) -> Ge
             )
             raise BuildException(msg)
 
+        symlink_names = {name for name, member in normalized_members if member.issym() or member.islnk()}
+        for name, _ in normalized_members:
+            for parent in PurePosixPath(name).parents:
+                if parent.as_posix() in symlink_names:
+                    msg = (
+                        f'source distribution {archive_path} contains member {name!r} '
+                        f'under symlinked path {parent.as_posix()!r}'
+                    )
+                    raise BuildException(msg)
+
         yield (
             partial(
                 archive.extractall,
-                # We filtered the member list further up so we don't need to do it again.
-                filter='fully_trusted',
+                # Re-apply the filter during extraction so it sees symlinks created by earlier members.
+                filter='data',
                 members=safe_members,
             ),
             top_level_dir,

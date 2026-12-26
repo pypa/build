@@ -1719,3 +1719,60 @@ def test_metadata_from_wheel_without_dist_info(tmp_path: pathlib.Path, capsys: p
         build.__main__.main([str(path), '--metadata'])
 
     assert 'is not a valid wheel' in capsys.readouterr().err
+
+
+def test_extract_sdist_rejects_symlink_chain_write(tmp_path: pathlib.Path) -> None:
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    target = outside / 'target.txt'
+    target.write_bytes(b'original\n')
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    payload = b'written by archive\n'
+
+    with tarfile.open(archive, 'w:gz') as tar:
+        metadata = b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n'
+        info = tarfile.TarInfo('demo-1.0/PKG-INFO')
+        info.size = len(metadata)
+        tar.addfile(info, io.BytesIO(metadata))
+
+        info = tarfile.TarInfo('demo-1.0/self')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '.'
+        tar.addfile(info)
+
+        info = tarfile.TarInfo('demo-1.0/' + 'self/' * 30 + 'fsroot')
+        info.type = tarfile.SYMTYPE
+        info.linkname = '/'.join(['..'] * 31)
+        tar.addfile(info)
+
+        info = tarfile.TarInfo('demo-1.0/fsroot' + str(target))
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+
+    with (
+        pytest.raises(build.BuildException, match='under symlinked path'),
+        build.__main__._extract_sdist(str(archive), extract_dir=str(tmp_path / 'extract')),
+    ):
+        raise AssertionError
+    assert target.read_bytes() == b'original\n'
+
+
+def test_extract_sdist_allows_leaf_symlink(tmp_path: pathlib.Path) -> None:
+    archive = tmp_path / 'demo-1.0.tar.gz'
+    files = {
+        'demo-1.0/PKG-INFO': b'Metadata-Version: 2.4\nName: demo\nVersion: 1.0\n',
+        'demo-1.0/docs/README.rst': b'docs\n',
+    }
+    with tarfile.open(archive, 'w:gz') as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        info = tarfile.TarInfo('demo-1.0/README.rst')
+        info.type = tarfile.SYMTYPE
+        info.linkname = 'docs/README.rst'
+        tar.addfile(info)
+
+    with build.__main__._extract_sdist(str(archive), extract_dir=str(tmp_path / 'extract')) as extracted:
+        assert os.path.islink(os.path.join(extracted, 'README.rst'))
+        assert os.path.isfile(os.path.join(extracted, 'docs', 'README.rst'))
