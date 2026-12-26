@@ -797,7 +797,7 @@ def _describe_artifact(path: str, name: str) -> _ArtifactReport:
 
 
 def _resolve_config_settings(args: _CliArgs) -> Mapping[str, JSONValue]:
-    if args.config_json:
+    if args.config_json is not None:
         try:
             config_settings = json.loads(args.config_json)
         except json.JSONDecodeError as e:
