@@ -872,3 +872,41 @@ def test_backend_path_invalid_directory(tmp_path: pathlib.Path, setup: Callable[
     setup(tmp_path)
     with pytest.raises(build.BuildSystemTableValidationError, match='does not exist or is not a directory'):
         build.ProjectBuilder(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='creating a symbolic link needs a privilege on Windows')
+def test_backend_path_symlink_outside_source_tree(tmp_path: pathlib.Path) -> None:
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    source = tmp_path / 'source'
+    source.mkdir()
+    (source / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["vendored"]
+        """),
+        encoding='utf-8',
+    )
+    (source / 'vendored').symlink_to(outside, target_is_directory=True)
+    with pytest.raises(build.BuildSystemTableValidationError, match='outside the source tree'):
+        build.ProjectBuilder(source)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='creating a symbolic link needs a privilege on Windows')
+def test_backend_path_symlink_inside_source_tree(tmp_path: pathlib.Path) -> None:
+    source = tmp_path / 'source'
+    (source / 'backend').mkdir(parents=True)
+    (source / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["vendored"]
+        """),
+        encoding='utf-8',
+    )
+    (source / 'vendored').symlink_to(source / 'backend', target_is_directory=True)
+    builder = build.ProjectBuilder(source)
+    assert builder.source_dir == str(source)
