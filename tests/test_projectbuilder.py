@@ -872,3 +872,80 @@ def test_backend_path_invalid_directory(tmp_path: pathlib.Path, setup: Callable[
     setup(tmp_path)
     with pytest.raises(build.BuildSystemTableValidationError, match='does not exist or is not a directory'):
         build.ProjectBuilder(tmp_path)
+
+
+def test_backend_path_outside_source_tree(tmp_path: pathlib.Path) -> None:
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    project = tmp_path / 'project'
+    project.mkdir()
+    (project / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["../outside"]
+        """),
+        encoding='utf-8',
+    )
+    with pytest.raises(build.BuildSystemTableValidationError, match='must be inside source tree'):
+        build.ProjectBuilder(project)
+
+
+def test_backend_path_different_drive(tmp_path: pathlib.Path, mocker: pytest_mock.MockerFixture) -> None:
+    backend = tmp_path / 'backend'
+    backend.mkdir()
+    (tmp_path / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["backend"]
+        """),
+        encoding='utf-8',
+    )
+    mocker.patch('build._builder.os.path.commonpath', side_effect=ValueError('Paths do not have the same drive'))
+    with pytest.raises(build.BuildSystemTableValidationError, match='must be inside source tree'):
+        build.ProjectBuilder(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='creating a symbolic link needs a privilege on Windows')
+@pytest.mark.parametrize('outside_name', ['outside', 'project-outside'])
+def test_backend_path_symlink_outside_source_tree(  # pragma: win32 no cover
+    tmp_path: pathlib.Path, outside_name: str
+) -> None:
+    outside = tmp_path / outside_name
+    outside.mkdir()
+    project = tmp_path / 'project'
+    project.mkdir()
+    (project / 'vendored').symlink_to(outside, target_is_directory=True)
+    (project / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["vendored"]
+        """),
+        encoding='utf-8',
+    )
+    with pytest.raises(build.BuildSystemTableValidationError, match='must be inside source tree'):
+        build.ProjectBuilder(project)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='creating a symbolic link needs a privilege on Windows')
+def test_backend_path_symlink_inside_source_tree(tmp_path: pathlib.Path) -> None:  # pragma: win32 no cover
+    project = tmp_path / 'project'
+    project.mkdir()
+    real_backend = project / 'real_backend'
+    real_backend.mkdir()
+    (project / 'vendored').symlink_to(real_backend, target_is_directory=True)
+    (project / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["vendored"]
+        """),
+        encoding='utf-8',
+    )
+    build.ProjectBuilder(project)
