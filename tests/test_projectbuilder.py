@@ -852,6 +852,46 @@ def _backend_path_as_file(tmp_path: pathlib.Path) -> None:
     (tmp_path / 'bad').write_text('', encoding='utf-8')
 
 
+def _backend_path_symlink_to_outside(tmp_path: pathlib.Path) -> None:
+    outside = tmp_path.parent / f'{tmp_path.name}-outside'
+    outside.mkdir()
+    (tmp_path / 'vendored').symlink_to(outside, target_is_directory=True)
+
+
+def _backend_path_symlink_inside(tmp_path: pathlib.Path) -> None:
+    (tmp_path / 'real').mkdir()
+    (tmp_path / 'vendored').symlink_to(tmp_path / 'real', target_is_directory=True)
+
+
+def test_backend_path_symlink_outside_source_tree(tmp_path: pathlib.Path) -> None:
+    (tmp_path / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["vendored"]
+        """),
+        encoding='utf-8',
+    )
+    _backend_path_symlink_to_outside(tmp_path)
+    with pytest.raises(build.BuildSystemTableValidationError, match='resolves outside the source tree'):
+        build.ProjectBuilder(tmp_path)
+
+
+def test_backend_path_symlink_inside_source_tree(tmp_path: pathlib.Path) -> None:
+    (tmp_path / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["vendored"]
+        """),
+        encoding='utf-8',
+    )
+    _backend_path_symlink_inside(tmp_path)
+    build.ProjectBuilder(tmp_path)
+
+
 @pytest.mark.parametrize(
     'setup',
     [

@@ -155,11 +155,26 @@ def _parse_build_system_table(pyproject_toml: Mapping[str, TOMLValue]) -> BuildS
     return table
 
 
+def _is_within(path: str, directory: str) -> bool:
+    """Whether ``path`` is ``directory`` or sits below it, after symlinks."""
+    path, directory = os.path.normcase(path), os.path.normcase(directory)
+    try:
+        return os.path.commonpath([path, directory]) == directory
+    except ValueError:  # different drives on Windows
+        return False
+
+
 def _validate_backend_path(source_dir: str, backend_paths: Sequence[str]) -> None:
+    source_root = os.path.realpath(source_dir)
     for path in backend_paths:
         resolved = os.path.join(source_dir, path)
         if not os.path.isdir(resolved):
             msg = f'`backend-path` entry {path!r} does not exist or is not a directory'
+            raise BuildSystemTableValidationError(msg)
+        # PEP 517 requires the entry to stay inside the source tree after symlinks
+        # are resolved; os.path.isdir above follows them, so check the target.
+        if not _is_within(os.path.realpath(resolved), source_root):
+            msg = f'`backend-path` entry {path!r} resolves outside the source tree'
             raise BuildSystemTableValidationError(msg)
 
 
