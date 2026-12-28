@@ -1,0 +1,1 @@
+Reject ``backend-path`` entries whose resolved path escapes the source tree (:issue:`1267`) - by :user:`judelahage`
