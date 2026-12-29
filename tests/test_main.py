@@ -1174,6 +1174,32 @@ def test_prepare_sdist_archive_rejects(
         build.__main__._prepare_sdist_archive(archive, extract_dir=tmp_path).__enter__()
 
 
+def test_extract_sdist_with_expanded_only_symlink(tmp_path: pathlib.Path) -> None:
+    pkg = 'outside-0.1.0'
+    archive = tmp_path / f'{pkg}.tar.gz'
+
+    with tarfile.open(archive, 'w:gz') as tar:
+        member = tarfile.TarInfo('outside-0.1.0/PKG-INFO')
+        metadata = b'Metadata-Version: 2.6\nName: outside\nVersion: 0.1.0'
+        member.size = len(metadata)
+        tar.addfile(member, fileobj=io.BytesIO(metadata))
+
+        # Adding two symlinks, which only escape when expanded
+        targets = {'self': '.', 'self/escape': '../..'}
+        for name, target in targets.items():
+            member = tarfile.TarInfo(f'{pkg}/{name}')
+            member.type = tarfile.SYMTYPE
+            member.linkname = target
+            tar.addfile(member)
+
+        tar.addfile(tarfile.TarInfo(f'{pkg}/self/escape/evil.txt'))
+
+    cm = build.__main__._extract_sdist(str(archive))
+    with pytest.raises(tarfile.LinkOutsideDestinationError):
+        cm.__enter__()
+    assert not (tmp_path / 'evil.txt').exists()
+
+
 def test_extract_sdist_yields_top_level(sdist: pathlib.Path) -> None:
     with build.__main__._extract_sdist(str(sdist)) as extracted:
         assert os.path.isdir(extracted)
