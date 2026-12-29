@@ -8,6 +8,8 @@ import sys
 
 import packaging.requirements
 
+from ._exceptions import BuildException
+
 
 TYPE_CHECKING = False
 
@@ -32,7 +34,14 @@ def check_dependency(
 def _check_dependency(
     req_string: str, ancestral_req_strings: tuple[str, ...], parent_extras: AbstractSet[str], seen: set[str]
 ) -> Generator[tuple[str, ...], None, bool]:
-    req = packaging.requirements.Requirement(req_string)
+    try:
+        req = packaging.requirements.Requirement(req_string)
+    except packaging.requirements.InvalidRequirement as exception:
+        # Match the isolated-environment installer, which reports a malformed
+        # requirement as a BuildException rather than leaking the packaging
+        # exception to callers of the public check_dependency API.
+        msg = f'Invalid build requirement: {req_string!r}'
+        raise BuildException(msg) from exception
     normalised_req_string = str(req)
 
     # ``seen`` holds requirements already verified as fully satisfied (nothing

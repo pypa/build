@@ -1,0 +1,1 @@
+Report a malformed build requirement as a ``BuildException`` from ``check_dependency`` instead of leaking a ``packaging`` exception.

@@ -250,6 +250,14 @@ def test_check_dependency_exhausted(
     assert list(build.check_dependency(requirement_string)) == expected
 
 
+@pytest.mark.parametrize('requirement_string', ['', 'not a requirement!!', 'foo>='])
+def test_check_dependency_invalid_requirement(requirement_string: str) -> None:
+    # A malformed requirement is reported the same way the isolated
+    # environment installer reports it, not as a raw packaging exception.
+    with pytest.raises(build.BuildException, match='Invalid build requirement'):
+        list(build.check_dependency(requirement_string))
+
+
 def test_bad_project(package_test_no_project: str) -> None:
     # Passing a nonexistent project directory
     with pytest.raises(build.BuildException):
