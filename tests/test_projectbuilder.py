@@ -852,6 +852,28 @@ def _backend_path_as_file(tmp_path: pathlib.Path) -> None:
     (tmp_path / 'bad').write_text('', encoding='utf-8')
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='symlink creation may require privileges on Windows')
+def test_backend_path_symlink_outside_source_tree(tmp_path: pathlib.Path) -> None:
+    # Regression test for #1267: PEP 517 requires backend-path entries
+    # to stay inside the source tree after resolving symlinks.
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    source = tmp_path / 'project'
+    source.mkdir()
+    (source / 'pyproject.toml').write_text(
+        textwrap.dedent('''\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["vendored"]
+        '''),
+        encoding='utf-8',
+    )
+    (source / 'vendored').symlink_to(outside, target_is_directory=True)
+    with pytest.raises(build.BuildSystemTableValidationError, match='outside the source tree'):
+        build.ProjectBuilder(source)
+
+
 @pytest.mark.parametrize(
     'setup',
     [
