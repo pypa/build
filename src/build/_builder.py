@@ -8,6 +8,7 @@ __lazy_modules__ = {
     'build._exceptions',
     'build._util',
     'difflib',
+    'pathlib',
     'subprocess',
     'tomllib',
     'warnings',
@@ -17,6 +18,7 @@ __lazy_modules__ = {
 import contextlib
 import difflib
 import os
+import pathlib
 import subprocess
 import sys
 import tomllib
@@ -156,10 +158,14 @@ def _parse_build_system_table(pyproject_toml: Mapping[str, TOMLValue]) -> BuildS
 
 
 def _validate_backend_path(source_dir: str, backend_paths: Sequence[str]) -> None:
+    source_root = pathlib.Path(source_dir).resolve()
     for path in backend_paths:
-        resolved = os.path.join(source_dir, path)
-        if not os.path.isdir(resolved):
+        resolved = (source_root / path).resolve()
+        if not resolved.is_dir():
             msg = f'`backend-path` entry {path!r} does not exist or is not a directory'
+            raise BuildSystemTableValidationError(msg)
+        if not resolved.is_relative_to(source_root):
+            msg = f'`backend-path` entry {path!r} must stay inside the source tree'
             raise BuildSystemTableValidationError(msg)
 
 

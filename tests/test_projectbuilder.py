@@ -7,6 +7,7 @@ import importlib.metadata
 import logging
 import os
 import pathlib
+import subprocess
 import sys
 import textwrap
 import typing
@@ -872,3 +873,48 @@ def test_backend_path_invalid_directory(tmp_path: pathlib.Path, setup: Callable[
     setup(tmp_path)
     with pytest.raises(build.BuildSystemTableValidationError, match='does not exist or is not a directory'):
         build.ProjectBuilder(tmp_path)
+
+
+def _make_directory_link(link: pathlib.Path, target: pathlib.Path) -> None:
+    if sys.platform == 'win32':
+        subprocess.run(
+            ['cmd', '/c', 'mklink', '/J', str(link), str(target)],
+            check=True,
+            capture_output=True,
+        )
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def _write_backend_path_project(project_dir: pathlib.Path, entry: str) -> None:
+    project_dir.mkdir(exist_ok=True)
+    (project_dir / 'pyproject.toml').write_text(
+        textwrap.dedent(f"""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["{entry}"]
+        """),
+        encoding='utf-8',
+    )
+
+
+def test_backend_path_rejects_directory_link_outside_source(tmp_path: pathlib.Path) -> None:
+    project_dir = tmp_path / 'project'
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    _write_backend_path_project(project_dir, 'vendored')
+    _make_directory_link(project_dir / 'vendored', outside)
+
+    with pytest.raises(build.BuildSystemTableValidationError, match='must stay inside the source tree'):
+        build.ProjectBuilder(project_dir)
+
+
+def test_backend_path_accepts_directory_link_inside_source(tmp_path: pathlib.Path) -> None:
+    project_dir = tmp_path / 'project'
+    backend = project_dir / 'backend'
+    backend.mkdir(parents=True)
+    _write_backend_path_project(project_dir, 'vendored')
+    _make_directory_link(project_dir / 'vendored', backend)
+
+    build.ProjectBuilder(project_dir)
