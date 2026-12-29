@@ -1195,7 +1195,13 @@ def test_extract_sdist_with_expanded_only_symlink(tmp_path: pathlib.Path) -> Non
         tar.addfile(tarfile.TarInfo(f'{pkg}/self/escape/evil.txt'))
 
     cm = build.__main__._extract_sdist(str(archive))
-    with pytest.raises((tarfile.LinkOutsideDestinationError, tarfile.OutsideDestinationError)):
+    with pytest.raises(
+        (
+            tarfile.LinkOutsideDestinationError,  # UNIX
+            tarfile.OutsideDestinationError,  # Windows 3.13+
+            FileExistsError,  # Windows 3.12 and before
+        )
+    ):
         cm.__enter__()
     assert not (tmp_path / 'evil.txt').exists()
 
