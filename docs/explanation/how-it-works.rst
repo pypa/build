@@ -52,6 +52,11 @@ The process in detail:
    - What dependencies the backend needs (``requires`` list)
    - Build backend configuration (``backend-path`` if specified)
 
+   Each ``backend-path`` entry must resolve to a directory inside the source tree.
+   Symbolic links are followed during this check. An entry that resolves outside
+   the tree is rejected with a ``BuildSystemTableValidationError``; links that
+   resolve inside the tree remain valid.
+
 2. **Create isolated environment** (default behavior)
 
    build creates a temporary environment for the backend and its dependencies. See `Build Isolation Explained`_ for why
