@@ -1,0 +1,1 @@
+Sdist extraction can no longer write outside its directory through a symlink chain.
