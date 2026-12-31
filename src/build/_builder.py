@@ -156,10 +156,18 @@ def _parse_build_system_table(pyproject_toml: Mapping[str, TOMLValue]) -> BuildS
 
 
 def _validate_backend_path(source_dir: str, backend_paths: Sequence[str]) -> None:
+    source_root = os.path.realpath(source_dir)
     for path in backend_paths:
         resolved = os.path.join(source_dir, path)
         if not os.path.isdir(resolved):
             msg = f'`backend-path` entry {path!r} does not exist or is not a directory'
+            raise BuildSystemTableValidationError(msg)
+        try:
+            inside_source = os.path.commonpath([source_root, os.path.realpath(resolved)]) == source_root
+        except ValueError:
+            inside_source = False
+        if not inside_source:
+            msg = f'`backend-path` entry {path!r} must resolve to a directory inside the source tree'
             raise BuildSystemTableValidationError(msg)
 
 

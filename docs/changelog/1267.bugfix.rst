@@ -1,0 +1,1 @@
+Reject ``backend-path`` entries that resolve to a directory outside the source tree, such as through a symlink - by :user:`Twiddllo`
