@@ -872,3 +872,42 @@ def test_backend_path_invalid_directory(tmp_path: pathlib.Path, setup: Callable[
     setup(tmp_path)
     with pytest.raises(build.BuildSystemTableValidationError, match='does not exist or is not a directory'):
         build.ProjectBuilder(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ('escapes_source_dir', 'different_case'),
+    [
+        pytest.param(True, False, id='symlink-outside'),
+        pytest.param(False, False, id='symlink-inside'),
+        pytest.param(False, True, id='symlink-inside-different-case'),
+    ],
+)
+def test_backend_path_symlink(tmp_path: pathlib.Path, escapes_source_dir: bool, different_case: bool) -> None:
+    source_dir = tmp_path / 'project'
+    source_dir.mkdir()
+    (source_dir / 'vendored').mkdir()
+    if escapes_source_dir:
+        target = tmp_path / 'outside'
+        target.mkdir()
+    else:
+        parent = source_dir.parent / ('PROJECT' if different_case else source_dir.name)
+        if different_case and not (parent.exists() and parent.samefile(source_dir)):
+            pytest.skip('filesystem is case-sensitive')
+        target = parent / 'vendored'
+    (source_dir / 'backend').symlink_to(target, target_is_directory=True)
+    (source_dir / 'pyproject.toml').write_text(
+        textwrap.dedent("""\
+            [build-system]
+            requires = []
+            build-backend = "backend"
+            backend-path = ["backend"]
+        """),
+        encoding='utf-8',
+    )
+
+    if escapes_source_dir:
+        with pytest.raises(build.BuildSystemTableValidationError, match='resolves outside the source directory'):
+            build.ProjectBuilder(source_dir)
+    else:
+        builder = build.ProjectBuilder(source_dir)
+        assert builder._backend == 'backend'
