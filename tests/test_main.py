@@ -1657,6 +1657,27 @@ def test_report_requires_path(capsys: pytest.CaptureFixture[str]) -> None:
     assert '--report: expected one argument' in capsys.readouterr().err
 
 
+def test_report_path_is_directory(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A directory cannot receive the report; say so instead of failing on the temp file."""
+    report_dir = tmp_path / 'reports'
+    report_dir.mkdir()
+    with pytest.raises(SystemExit) as exc_info:
+        build.__main__.main([str(tmp_path), '--report', str(report_dir)])
+    assert exc_info.value.code == 1
+    assert f"ERROR Report path '{report_dir}' is a directory" in capsys.readouterr().err
+
+
+def test_report_path_parent_is_a_file(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A report path below a regular file cannot be created either."""
+    blocker = tmp_path / 'blocker'
+    blocker.write_text('')
+    report = blocker / 'report.json'
+    with pytest.raises(SystemExit) as exc_info:
+        build.__main__.main([str(tmp_path), '--report', str(report)])
+    assert exc_info.value.code == 1
+    assert f"ERROR Report path '{report}' cannot be written" in capsys.readouterr().err
+
+
 def test_write_report_is_atomic(tmp_path: pathlib.Path, built_dist: tuple[pathlib.Path, list[str]]) -> None:
     outdir, names = built_dist
     report = tmp_path / 'report.json'
