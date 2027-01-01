@@ -736,6 +736,8 @@ def main(cli_args: Sequence[str], prog: str | None = None) -> None:
         outdir = os.path.join(args.srcdir, 'dist')
 
     with _handle_build_error(env_dir=args.env_dir, sdist_extract_dir=args.sdist_extract_dir, isolation=not args.no_isolation):
+        if args.report is not None:
+            _validate_report_path(args.report)
         if sdist_input:
             with _extract_sdist(args.srcdir, extract_dir=args.sdist_extract_dir) as extracted_srcdir:
                 built = run_build(extracted_srcdir, outdir)
@@ -761,6 +763,20 @@ class _ArtifactReport(TypedDict):
 class _BuildReport(TypedDict):
     version: str
     artifacts: list[_ArtifactReport]
+
+
+def _validate_report_path(path: StrPath) -> None:
+    """Reject a report path that cannot be written before any build work starts."""
+    resolved = os.path.abspath(path)
+    if os.path.isdir(resolved):
+        msg = f"Report path '{os.fspath(path)}' is a directory"
+        raise BuildException(msg)
+    parent = os.path.dirname(resolved)
+    while parent and not os.path.exists(parent):
+        parent = os.path.dirname(parent)
+    if parent and not os.path.isdir(parent):
+        msg = f"Report path '{os.fspath(path)}' cannot be written: '{parent}' is not a directory"
+        raise BuildException(msg)
 
 
 def _write_report(path: StrPath, outdir: StrPath, artifacts: Sequence[str]) -> None:
